@@ -205,15 +205,25 @@ Attach documents to applications:
   
 4. In Resume Helper: Select **Ollama (Local)**, leave API key empty
 
-### llama.cpp (High Performance)
+### llama.cpp (Easiest on Windows: nothing to install)
 
-1. Download from: https://github.com/ggerganov/llama.cpp/releases
+1. In Resume Helper, open the AI settings (gear icon) and select **llama.cpp**
+2. Click **Download** next to a model. The list only shows models that fit in your computer's memory
+3. When it says **In use**, you can start. The app starts and stops the model by itself
+
+The app downloads llama.cpp once (about 30 MB) from its GitHub page, and the models from the llama.cpp team's page on Hugging Face. Everything is stored in the `local_ai` folder. Use the bin icon to delete a model, or delete the whole folder while the app is closed.
+
+Smaller models answer faster; bigger ones usually write better. The first answer takes longer, because the model has to be loaded.
+
+**With your own llama.cpp server** (also on macOS and Linux):
+
+1. Download from: https://github.com/ggml-org/llama.cpp/releases
 2. Download a GGUF model from HuggingFace
 3. Start the server:
    ```bash
    llama-server -m model.gguf --port 8080
    ```
-4. In Resume Helper: Select **llama.cpp**, use `http://localhost:8080/v1`
+4. In Resume Helper: Select **llama.cpp**. It uses `http://localhost:8080/v1`, unless you downloaded a model in the app. To always use your own server, add `LLAMACPP_API_BASE=http://localhost:8080/v1` to the `.env` file
 
 ### LM Studio (User-Friendly GUI)
 

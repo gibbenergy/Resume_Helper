@@ -15,6 +15,7 @@ import litellm
 import requests
 from litellm.litellm_core_utils.get_model_cost_map import get_model_cost_map_source_info
 
+from backend.core.infrastructure.providers.local_ai import local_ai
 from backend.core.infrastructure.providers.local_provider_config import get_base_url, is_local_provider
 
 # The name LiteLLM expects before the model, where it differs from our provider name
@@ -123,11 +124,14 @@ def _price(info: dict) -> float:
 
 
 def _local_models(provider: str) -> List[str]:
-    path = "/api/tags" if provider == "ollama" else "/models"
-    response = requests.get(get_base_url(provider) + path, timeout=5)
-    response.raise_for_status()
-    data = response.json()
-    names = [m["name"] for m in data.get("models", [])] if provider == "ollama" else [m["id"] for m in data.get("data", [])]
+    if provider == "llamacpp" and local_ai.is_installed:
+        names = local_ai.downloaded_models()
+    else:
+        path = "/api/tags" if provider == "ollama" else "/models"
+        response = requests.get(get_base_url(provider) + path, timeout=5)
+        response.raise_for_status()
+        data = response.json()
+        names = [m["name"] for m in data.get("models", [])] if provider == "ollama" else [m["id"] for m in data.get("data", [])]
     # The prefix is always added here: some servers have names that already start with "openai/"
     prefix = PREFIXES.get(provider, provider)
     return [f"{prefix}/{name}" for name in names if "embed" not in name.lower() and "whisper" not in name.lower()]

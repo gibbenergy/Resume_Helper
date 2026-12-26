@@ -9,7 +9,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from backend.api.routers import resume, ai, applications, pdf, profiles
+from backend.api.routers import resume, ai, applications, local_ai, pdf, profiles
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +81,7 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1
 # Include routers
 app.include_router(resume.router)
 app.include_router(ai.router)
+app.include_router(local_ai.router)
 app.include_router(applications.router)
 app.include_router(pdf.router)
 app.include_router(profiles.router)

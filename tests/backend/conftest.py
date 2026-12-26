@@ -23,6 +23,7 @@ os.environ["RESUME_HELPER_ENV_FILE"] = _TEST_ENV_FILE
 os.environ["RESUME_HELPER_DB_PATH"] = _TEST_DB_FILE
 os.environ["RESUME_HELPER_TEMP_DIR"] = _TEST_TEMP_DIR
 os.environ["RESUME_HELPER_FILES_DIR"] = os.path.join(_TEST_DATA_DIR, "files")
+os.environ["RESUME_HELPER_LOCAL_AI_DIR"] = os.path.join(_TEST_DATA_DIR, "local_ai")
 os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
 os.environ["LITELLM_OFFLINE_MODE"] = "true"
 # In its default "DEV" mode LiteLLM loads the project's real .env by itself.

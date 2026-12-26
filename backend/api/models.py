@@ -134,6 +134,10 @@ class AISettingsRequest(BaseModel):
     model: Optional[str] = None
 
 
+class LocalModelRequest(BaseModel):
+    name: str
+
+
 class GeneratePDFRequest(BaseModel):
     resume_data: ResumeData
     pdf_type: str = Field(..., description="Type: 'resume' or 'cover_letter'")

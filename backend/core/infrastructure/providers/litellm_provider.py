@@ -19,6 +19,7 @@ from litellm.exceptions import APIError, AuthenticationError, RateLimitError, AP
 
 from backend.core.infrastructure.config.env_loader import EnvLoader, resolve_env_file_path
 from backend.core.infrastructure.providers import cost_tracker, model_catalog
+from backend.core.infrastructure.providers.local_ai import local_ai
 from backend.core.infrastructure.providers.local_provider_config import get_base_url, is_local_provider
 
 load_dotenv(resolve_env_file_path())
@@ -71,11 +72,15 @@ class LiteLLMProvider:
                 kwargs["api_key"] = self.api_key
             if self.is_local:
                 kwargs["api_base"] = self.custom_base_url
+            if self.provider == "llamacpp" and local_ai.is_installed:
+                kwargs["api_base"] = local_ai.start() + "/v1"
+                kwargs["api_key"] = local_ai.key
             
             # Remove response_format for local providers that don't support it
             if self.is_local and "response_format" in kwargs:
-                logger.info(f"{self.provider} detected - removing response_format parameter and adding JSON instruction to prompt")
-                kwargs.pop("response_format")
+                logger.info(f"{self.provider} detected - adding JSON instruction to prompt")
+                if self.provider != "llamacpp":
+                    kwargs.pop("response_format")
                 if messages and len(messages) > 0:
                     last_msg = messages[-1]["content"]
                     if "JSON" in last_msg or "json" in last_msg:
@@ -242,6 +247,9 @@ class LiteLLMProvider:
             current_model = model or self.current_model
             if current_model and ('deepseek-r1' in current_model.lower() or 'r1' in current_model.lower()):
                 content = self._parse_reasoning_response(content)
+            elif self.is_local and "</think>" in content:
+                # Some small models print this mark without an opening one
+                content = content.rsplit("</think>", 1)[1].strip()
             
             return {
                 "success": True,

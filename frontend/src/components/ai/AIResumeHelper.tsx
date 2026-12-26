@@ -21,6 +21,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/use-toast';
+import { LocalModels } from './LocalModels';
 import { ResultPalette } from './ResultPalette';
 import { PDFViewerModal } from './PDFViewerModal';
 import { ResumeArtifactCard } from './ResumeArtifactCard';
@@ -731,6 +732,7 @@ export function AIResumeHelper() {
                     </div>
                   )}
                 </div>
+                {provider === 'llama.cpp' && <LocalModels />}
               </div>
             </DialogContent>
           </Dialog>

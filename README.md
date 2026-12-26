@@ -33,7 +33,7 @@ Your resumes, applications and documents are stored only on your computer. Resum
 
 Text is sent as you wrote it. If your summary or an achievement contains your name or phone number, the AI provider receives it.
 
-For maximum privacy, use a local AI such as Ollama, llama.cpp, LM Studio or Lemonade. Your data then stays on your computer. At startup the app downloads LiteLLM's public list of AI models and prices; that request contains none of your data.
+For maximum privacy, use a local AI such as Ollama, llama.cpp, LM Studio or Lemonade. Your data then stays on your computer. On Windows, the app can download llama.cpp and a model for you: it gets them from GitHub and Hugging Face, and sends none of your data there. At startup the app downloads LiteLLM's public list of AI models and prices; that request contains none of your data.
 
 ### Complete Job Application Automation
 

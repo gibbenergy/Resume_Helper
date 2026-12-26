@@ -122,6 +122,9 @@ tests/frontend/test-results.json
 .dmypy.json
 dmypy.json
 
+# llama.cpp and the AI models downloaded by the app (several GB)
+/local_ai/
+
 # Test setup folder - local AI installations for testing (exclude everything)
 test_setup/
 

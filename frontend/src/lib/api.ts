@@ -62,6 +62,34 @@ export const api = {
     return fetchAPI(`/api/ai/models?provider=${encodeURIComponent(provider)}`);
   },
 
+  // List the local models that can be downloaded
+  async getLocalModels() {
+    return fetchAPI('/api/local-ai/models');
+  },
+
+  // Download a local model, and llama.cpp first if needed
+  async startLocalDownload(name: string) {
+    return fetchAPI('/api/local-ai/download', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  // See how far the download is
+  async getLocalDownload() {
+    return fetchAPI('/api/local-ai/download');
+  },
+
+  // Stop the download and delete its unfinished files
+  async cancelLocalDownload() {
+    return fetchAPI('/api/local-ai/download', { method: 'DELETE' });
+  },
+
+  // Delete a downloaded local model
+  async deleteLocalModel(name: string) {
+    return fetchAPI(`/api/local-ai/models?name=${encodeURIComponent(name)}`, { method: 'DELETE' });
+  },
+
   // Get cost tracking data
   async getCost() {
     return fetchAPI('/api/ai/cost');
