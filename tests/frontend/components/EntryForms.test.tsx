@@ -94,6 +94,19 @@ describe.each([
   });
 });
 
+describe('Others', () => {
+  const others = () => useResumeStore.getState().resumeData.others;
+
+  it('"Clear" removes everything', async () => {
+    act(() => useResumeStore.getState().updateOthers({ Languages: [{ title: 'French' }] }));
+    render(<OthersForm />);
+    await click(screen.getByRole('button', { name: 'Clear' }));
+    await click(screen.getAllByRole('button', { name: /^Clear/ }).at(-1)!);
+    expect(others()).toEqual({});
+    expect(screen.queryByText('French')).toBeNull();
+  });
+});
+
 describe('Achievements', () => {
   it('are saved for an existing job, shown in the list, and need no dash', async () => {
     showJobs(job('Sample Co'));

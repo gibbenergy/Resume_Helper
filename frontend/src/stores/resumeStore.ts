@@ -350,7 +350,7 @@ export const useResumeStore = create<ResumeStore>((set) => ({
     set((state) => ({
       resumeData: {
         ...state.resumeData,
-        others: { ...state.resumeData.others, ...others },
+        others,
       },
     })),
 
