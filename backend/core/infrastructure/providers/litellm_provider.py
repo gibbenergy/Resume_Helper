@@ -44,6 +44,7 @@ ANY_JSON_OBJECT = {"type": "json_schema", "json_schema": {"name": "answer", "sch
 TOO_LONG = re.compile(r"\((\d+) tokens\) exceeds the available context size \((\d+) tokens\)")
 MORE_ROOM = {
     "lmstudio": f"In LM Studio, load the model with a context length of {CONTEXT_SIZE} or more.",
+    "lemonade": f'Run "lemonade config set ctx_size={CONTEXT_SIZE}" and then "lemonade unload" in a terminal.',
 }
 
 
@@ -130,26 +131,19 @@ class LiteLLMProvider:
                 logger.info(f"Direct API call to Lemonade: {url} with model {api_model}")
                 logger.info(f"Payload: {len(messages)} messages, max_tokens: {payload.get('max_tokens', 'not set')}")
                 resp = requests.post(url, json=payload, timeout=300)
-                resp.raise_for_status()
-                data = resp.json()
                 logger.info(f"Lemonade response status: {resp.status_code}")
+                try:
+                    data = resp.json()
+                except ValueError:
+                    data = {}
                 
-                # Check for error in response body (Lemonade returns 200 with error in body)
-                if "error" in data:
-                    error_info = data["error"]
-                    error_msg = error_info.get("message", str(error_info))
-                    error_details = error_info.get("details", {}).get("response", {}).get("error", {})
-                    if error_details.get("type") == "exceed_context_size_error":
-                        n_ctx = error_details.get("n_ctx", "unknown")
-                        n_prompt = error_details.get("n_prompt_tokens", "unknown")
-                        error_msg = (
-                            f"❌ CONTEXT SIZE ERROR: Model has {n_ctx} tokens but your prompt needs {n_prompt} tokens.\n\n"
-                            f"📋 TO FIX: Run this command in your terminal:\n\n"
-                            f"    lemonade-server serve --ctx-size 8192\n\n"
-                            f"This will restart Lemonade with 8192 token context (enough for Resume Helper)."
-                        )
+                # The explanation is in the answer, also with status 200 in older versions
+                if data.get("error"):
                     logger.error("Lemonade returned an error")
-                    return None, error_msg
+                    error_info = data["error"]
+                    error_msg = error_info.get("message") if isinstance(error_info, dict) else None
+                    return None, self._explain(error_msg or str(error_info))
+                resp.raise_for_status()
                 
                 # Extract content, handling reasoning_content for DeepSeek-R1 models
                 content = ""

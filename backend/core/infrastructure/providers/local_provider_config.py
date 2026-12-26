@@ -47,7 +47,7 @@ LOCAL_PROVIDER_CONFIG = {
         "timeout": 600
     },
     "lemonade": {
-        "base_url": "http://localhost:8000/api/v1",
+        "base_url": "http://localhost:13305/api/v1",
         "requires_api_key": False,
         "max_tokens": {
             "job_analysis": 8192,

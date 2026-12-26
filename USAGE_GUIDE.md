@@ -244,19 +244,9 @@ If the app says that your texts are too long, load the model in LM Studio with a
 
 Lemonade is an LLM server optimized for AMD GPUs with advanced features.
 
-1. Install Lemonade:
-   ```bash
-   pip install lemonade-server
-   ```
-
-2. Start the server:
-   ```bash
-   lemonade-server serve --ctx-size 8192
-   ```
-   
-   **Important:** Use `--ctx-size 8192` or higher for job analysis (default 4096 may be too small).
-
-3. In Resume Helper: Select **Lemonade**, use `http://localhost:8000/api/v1`
+1. Download from: https://lemonade-server.ai/
+2. Install and start Lemonade. It uses `http://localhost:13305`
+3. In Resume Helper: Select **Lemonade**
 
 **Features:**
 - AMD GPU optimization (ROCm)
@@ -264,10 +254,12 @@ Lemonade is an LLM server optimized for AMD GPUs with advanced features.
 - OpenAI-compatible API
 
 **Troubleshooting:**
-- If you see "context size exceeded" error, restart with larger context:
+- If the app says that your texts are too long, give the model more room, and try again:
   ```bash
-  lemonade-server serve --ctx-size 16384
+  lemonade config set ctx_size=16384
+  lemonade unload
   ```
+- Versions before 10.1 use port 8000. Update Lemonade, or add `LEMONADE_API_BASE=http://localhost:8000/api/v1` to the `.env` file
 
 ---
 

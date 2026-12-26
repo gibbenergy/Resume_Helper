@@ -57,7 +57,7 @@ def test_lemonade_request_does_not_contain_a_key(sent, monkeypatch):
 
     monkeypatch.setattr("requests.post", lambda url, json, timeout: posted.update(url=url, json=json) or Reply())
     assert LiteLLMProvider("lemonade", "openai/some-model").prompt_function(HELLO)["success"]
-    assert posted == {"url": "http://localhost:8000/api/v1/chat/completions",
+    assert posted == {"url": "http://localhost:13305/api/v1/chat/completions",
                       "json": {"model": "some-model", "messages": HELLO}}
 
 

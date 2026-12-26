@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import litellm
 import pytest
+import requests
 
 from backend.core.infrastructure.providers import litellm_provider, model_downloads
 from backend.core.infrastructure.providers.litellm_provider import LiteLLMProvider
@@ -239,7 +240,7 @@ class TestRequests:
 
     @pytest.fixture
     def ask(self, monkeypatch):
-        def ask(provider, error=None):
+        def ask(provider, answer=None, status=200, error=None):
             sent = {}
 
             def completion(**options):
@@ -248,7 +249,14 @@ class TestRequests:
                     raise litellm.BadRequestError(error, model="sample", llm_provider="openai")
                 return litellm.ModelResponse(choices=[{"message": {"content": "{}"}, "finish_reason": "stop"}])
 
+            def post(url, json, timeout):
+                sent.update(json)
+                reply = requests.Response()
+                reply.status_code, reply._content = status, answer
+                return reply
+
             monkeypatch.setattr(litellm_provider, "completion", completion)
+            monkeypatch.setattr(requests, "post", post)
             result = LiteLLMProvider(provider, "sample").prompt_function(
                 [{"role": "user", "content": "Return JSON"}], response_format={"type": "json_object"})
             return sent, result
@@ -278,6 +286,18 @@ class TestRequests:
         sent, _ = ask("openai")
         assert not {"think", "num_ctx", "extra_body", "enable_thinking"} & set(sent)
 
+    @pytest.mark.parametrize("status", [400, 200])
+    def test_too_long_text_in_lemonade(self, ask, status):
+        _, result = ask("lemonade", json.dumps({"error": {"code": "context_length_exceeded", "message": TOO_LONG}}).encode(), status)
+        assert "need 10028 tokens, and it has room for 8192" in result["error"]
+        assert "lemonade config set ctx_size=16384" in result["error"]
+
     def test_too_long_text_in_lm_studio(self, ask):
         _, result = ask("lmstudio", error=f'Engine protocol predict request returned 400: {{"message": "{TOO_LONG}"}}')
         assert "they need 10028 tokens" in result["error"] and "In LM Studio, load the model" in result["error"]
+
+    @pytest.mark.parametrize("answer, text", [
+        (b'{"error": "Model not found: sample"}', "Model not found: sample"), (b"<html>Not found</html>", "404")])
+    def test_other_errors_of_lemonade_keep_their_reason(self, ask, answer, text):
+        _, result = ask("lemonade", answer, 404)
+        assert not result["success"] and text in result["error"]
