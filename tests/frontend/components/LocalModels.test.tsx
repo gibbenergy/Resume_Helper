@@ -117,6 +117,35 @@ describe('LocalModels', () => {
     expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
   });
 
+  it('works with a program that uses its own names and cannot cancel or delete', async () => {
+    const box = 'openai/small';
+    const lmStudio = (downloaded: boolean) => ({
+      ...list(downloaded), program: 'LM Studio', can_cancel: false, can_delete: false,
+      models: [{ id: downloaded ? box : ID, name: NAME, size: 3e9, downloaded }],
+    });
+    useAIStore.setState({ provider: 'LM Studio' });
+    server.getLocalModels.mockResolvedValue(lmStudio(false));
+    server.getModels.mockResolvedValue({ success: true, models: [box], default: box });
+    await show('LM Studio');
+    expect(server.getLocalModels).toHaveBeenCalledWith('LM Studio');
+    expect(screen.getByText(/LM Studio gets the model from Hugging Face/)).toBeInTheDocument();
+
+    server.startLocalDownload.mockResolvedValue(state('model', { done: 1e9, total: 3e9 }));
+    server.getLocalDownload.mockResolvedValue(state('model', { done: 1e9, total: 3e9 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    await wait();
+    expect(server.startLocalDownload).toHaveBeenCalledWith('LM Studio', NAME);
+    expect(screen.getByText('To stop it, open LM Studio')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+
+    server.getLocalDownload.mockResolvedValue(state('done'));
+    server.getLocalModels.mockResolvedValue(lmStudio(true));
+    await wait(1000);
+    expect(server.saveAISettings).toHaveBeenCalledWith('LM Studio', box);
+    expect(screen.getByText('In use')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete Small' })).not.toBeInTheDocument();
+  });
+
   it('shows nothing where downloads are not supported', async () => {
     server.getLocalModels.mockResolvedValue({ success: true, supported: false, models: [] });
     const { container } = render(<LocalModels provider="llama.cpp" />);

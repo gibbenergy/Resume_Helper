@@ -203,6 +203,7 @@ With every local AI below, you can download a model in Resume Helper: open the A
 |---|---|---|---|
 | llama.cpp | Resume Helper (Windows) | In Resume Helper | In Resume Helper |
 | Ollama | You | In Resume Helper | In Resume Helper |
+| LM Studio | You | In LM Studio | In LM Studio |
 
 ### Ollama (Recommended for Beginners)
 
@@ -234,9 +235,10 @@ The app downloads llama.cpp once (about 30 MB) from its GitHub page, and the mod
 
 1. Download from: https://lmstudio.ai/
 2. Install and open LM Studio
-3. Download a model from the Discover tab
-4. Go to **Local Server** tab, start server
-5. In Resume Helper: Select **LM Studio**, use `http://localhost:1234/v1`
+3. Start its local server. It uses `http://localhost:1234/v1`
+4. In Resume Helper: Select **LM Studio** and download a model
+
+If the app says that your texts are too long, load the model in LM Studio with a context length of 16384 or more.
 
 ### Lemonade (AMD GPU / Advanced)
 

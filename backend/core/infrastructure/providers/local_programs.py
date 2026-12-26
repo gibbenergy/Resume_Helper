@@ -1,12 +1,13 @@
 """
-Ollama: a local AI program that the user installs and starts.
+Ollama and LM Studio: local AI programs that the user installs and starts.
 
-This app asks it to download, list and delete models. It only gets the name of a model
+This app asks them to download, list and delete models. They only get the name of a model
 here, and nothing from your resume.
 """
 
 import json
 import re
+import time
 from typing import Any, Dict, List
 
 import requests
@@ -84,6 +85,50 @@ class Ollama(LocalProgram):
         raise LocalAIError("The download stopped. Please try again.")
 
 
+class LMStudio(LocalProgram):
+    program = "LM Studio"
+    provider = "lmstudio"
+    website = "lmstudio.ai"
+    publisher = "lmstudio-community"  # From other publishers it can pick the wrong file
+    can_cancel = False  # LM Studio has no way to do this from another program
+    can_delete = False
+
+    def _url(self, path: str) -> str:
+        return super()._url("").removesuffix("/v1") + "/api/v1/models" + path
+
+    def _size_of_extras(self, files: List[Dict[str, Any]]) -> int:
+        """LM Studio also gets the part that reads pictures."""
+        return max((f["size"] for f in files if f["path"].startswith("mmproj")), default=0)
+
+    def downloaded(self) -> Dict[str, str]:
+        """LM Studio has its own short names, such as "sample-7b" for "sample-7B-GGUF"."""
+        keys = {}
+        for model in self._ask("GET", "").json()["models"]:
+            short_name = model["key"].split("/")[-1].split("@")[0]
+            keys[short_name, (model.get("quantization") or {}).get("name")] = model["key"]
+        names = {}
+        for model in self.available_models():
+            short_name, version = model["name"].split("/")[1].split(":")
+            key = keys.get((short_name.lower().removesuffix("-gguf"), version))
+            if key:
+                names[model["name"]] = key
+        return names
+
+    def _download_model(self, name: str) -> None:
+        model, version = name.split(":")
+        job = self._ask("POST", "/download", json={"model": f"https://huggingface.co/{model}", "quantization": version}).json()
+        while job["status"] in ("downloading", "paused"):
+            time.sleep(1)
+            job = self._ask("GET", f"/download/status/{job['job_id']}").json()
+            self._download.update(done=job.get("downloaded_bytes", 0), total=job.get("total_size_bytes", 0))
+        if job["status"] == "failed":
+            raise LocalAIError("LM Studio could not download this model. The reason is in LM Studio.")
+        # The model appears in LM Studio's own list a few seconds later
+        deadline = time.monotonic() + 60
+        while name not in self.downloaded() and time.monotonic() < deadline:
+            time.sleep(1)
+
+
 def _reason(answer: Any) -> str:
     """Find the explanation in an error answer, and keep it short."""
     if isinstance(answer, str):
@@ -98,4 +143,4 @@ def _reason(answer: Any) -> str:
 
 # One for each local AI, so a download goes on while you look at another one
 LOCAL_PROGRAMS: Dict[str, ModelDownloads] = {
-    "llamacpp": local_ai, "ollama": Ollama()}
+    "llamacpp": local_ai, "ollama": Ollama(), "lmstudio": LMStudio()}

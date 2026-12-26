@@ -35,6 +35,15 @@ LOCAL_API_KEY = "sk-no-key-required"
 # answer. Every program has its own name for this. The llama.cpp of this app is started without it.
 LOCAL_OPTIONS = {
     "ollama": {"think": False, "num_ctx": CONTEXT_SIZE},
+    "lmstudio": {"extra_body": {"reasoning_effort": "none"}},
+}
+
+# LM Studio refuses the usual "json_object", but accepts a description of any JSON object
+ANY_JSON_OBJECT = {"type": "json_schema", "json_schema": {"name": "answer", "schema": {"type": "object"}}}
+
+TOO_LONG = re.compile(r"\((\d+) tokens\) exceeds the available context size \((\d+) tokens\)")
+MORE_ROOM = {
+    "lmstudio": f"In LM Studio, load the model with a context length of {CONTEXT_SIZE} or more.",
 }
 
 
@@ -93,7 +102,9 @@ class LiteLLMProvider:
             # Local models also need to be told in the prompt
             if self.is_local and "response_format" in kwargs:
                 logger.info(f"{self.provider} detected - adding JSON instruction to prompt")
-                if self.provider in ("lmstudio", "lemonade"):
+                if self.provider == "lmstudio":
+                    kwargs["response_format"] = ANY_JSON_OBJECT
+                elif self.provider == "lemonade":
                     kwargs.pop("response_format")
                 if messages and len(messages) > 0:
                     last_msg = messages[-1]["content"]
@@ -245,7 +256,15 @@ class LiteLLMProvider:
             error_msg = f"LiteLLM completion failed: {str(e)}"
             # The full message can quote the key or the prompt, so it is returned but not logged
             logger.error(f"LiteLLM completion failed: {type(e).__name__} (status: {getattr(e, 'status_code', 'none')})")
-            return None, error_msg
+            return None, self._explain(error_msg)
+    
+    def _explain(self, error: str) -> str:
+        """Say in plain words what to do if the text is too long for a local model."""
+        sizes = TOO_LONG.search(error)
+        if not sizes:
+            return error
+        return (f"The resume and the job description are too long for this local AI: they need {sizes[1]} tokens, "
+                f"and it has room for {sizes[2]}. {MORE_ROOM.get(self.provider, 'Please shorten them.')}")
     
     def prompt_function(self, messages: List[Dict[str, str]], request_id: Optional[str] = None, 
                        model: Optional[str] = None, **kwargs) -> Dict:

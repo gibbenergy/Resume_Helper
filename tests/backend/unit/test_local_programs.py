@@ -1,4 +1,4 @@
-"""Ollama downloads models for the app. The stand-in answers like the real program does."""
+"""Ollama and LM Studio download models for the app. The stand-in answers like the real programs do."""
 import http.server
 import json
 import threading
@@ -10,19 +10,22 @@ import pytest
 
 from backend.core.infrastructure.providers import litellm_provider, model_downloads
 from backend.core.infrastructure.providers.litellm_provider import LiteLLMProvider
-from backend.core.infrastructure.providers.local_programs import LOCAL_PROGRAMS, Ollama
+from backend.core.infrastructure.providers.local_programs import LOCAL_PROGRAMS, LMStudio, Ollama
 from backend.core.infrastructure.providers.model_downloads import GB
 from backend.core.workflows.resume_workflows import ResumeAIWorkflows
 
-NAMES = {"ollama": "Ollama (Local)"}
+NAMES = {"ollama": "Ollama (Local)", "lmstudio": "LM Studio"}
 # The name in our list, the id in the model box, and the size
-SMALL = {"ollama": ("ggml-org/Small-7B-GGUF:Q4_K_M", "ollama/hf.co/ggml-org/Small-7B-GGUF:Q4_K_M", 3 * GB)}
+SMALL = {"ollama": ("ggml-org/Small-7B-GGUF:Q4_K_M", "ollama/hf.co/ggml-org/Small-7B-GGUF:Q4_K_M", 3 * GB),
+         "lmstudio": ("lmstudio-community/Small-7B-GGUF:Q4_K_M", "openai/small-7b", 4 * GB)}
+TOO_LONG = "request (10028 tokens) exceeds the available context size (8192 tokens), try increasing it"
+
 
 class Programs:
     """The programs in one stand-in, because their addresses do not overlap."""
 
     def __init__(self):
-        self.mode, self.asked, self.ready = "works", [], []
+        self.mode, self.asked, self.ready, self.lists = "works", [], [], 0
         self.stopped = threading.Event()
         programs = self
 
@@ -79,13 +82,28 @@ class Programs:
             events.append({"status": "success"})
         self.stream(request, b"", events)
 
+    def answer_lmstudio(self, request, body):
+        if request.path.endswith("/download"):
+            if self.mode == "fails":
+                return request.reply({"error": {"type": "download_failed", "message": "Model not found"}}, 424)
+            if self.ready:
+                return request.reply({"status": "already_downloaded"})
+            return request.reply({"job_id": "job_1", "status": "downloading", "total_size_bytes": 10})
+        if request.path.endswith("/status/job_1"):
+            self.ready = ["small-7b"]
+            return request.reply({"job_id": "job_1", "status": "completed", "total_size_bytes": 10, "downloaded_bytes": 10})
+        self.lists += bool(self.ready)  # A new model is in the list a bit later
+        ready = self.ready if self.lists > 1 else []
+        request.reply({"models": [{"key": key, "quantization": {"name": "Q4_K_M"}} for key in ready]}
+                      if "/api/v1/" in request.path else {"data": [{"id": key} for key in ready]})
+
 @pytest.fixture
 def programs(monkeypatch):
     """The programs are running, on a computer with 16 GB of memory and nothing downloaded yet."""
     programs = Programs()
-    for name, make in (("ollama", Ollama),):
+    for name, make in (("ollama", Ollama), ("lmstudio", LMStudio)):
         monkeypatch.setitem(LOCAL_PROGRAMS, name, make())
-        path = {"ollama": ""}[name]
+        path = {"ollama": "", "lmstudio": "/v1"}[name]
         monkeypatch.setenv(f"{name.upper()}_API_BASE", f"{programs.address}/{name}{path}")
     monkeypatch.setattr(model_downloads.psutil, "virtual_memory", lambda: SimpleNamespace(total=16 * GB))
     yield programs
@@ -157,7 +175,7 @@ class TestEveryProgram:
     def test_reason_of_a_failed_download_is_shown(self, client, programs, key):
         programs.mode = "fails"
         state = finish(client, key)
-        reason = {"ollama": "sharded GGUF"}[key]
+        reason = {"ollama": "sharded GGUF", "lmstudio": "Model not found"}[key]
         assert state["step"] == "failed" and reason in state["error"]
         assert not any(model["downloaded"] for model in models(client, key)["models"])
 
@@ -199,9 +217,17 @@ class TestCancelAndDelete:
 
 
 class TestDifferences:
+    def test_lm_studio_cannot_cancel_or_delete(self, client, programs):
+        answer = models(client, "lmstudio")
+        assert (answer["can_cancel"], answer["can_delete"]) == (False, False)
+        for path in ("download", "models?name=x"):
+            answer = client.request("DELETE", f"/api/local-ai/{path}", params={"provider": "LM Studio", "name": "x"})
+            assert answer.status_code == 400 and "in LM Studio" in answer.json()["detail"]
+
     def test_ollama_gets_no_split_models(self, client, programs):
         """Ollama refuses these: "does not yet support pulling sharded GGUF"."""
         assert [model["name"] for model in models(client, "ollama")["models"]] == [SMALL["ollama"][0]]
+        assert len(models(client, "lmstudio")["models"]) == 2
 
     @pytest.mark.parametrize("provider", ["OpenAI", "nonsense"])
     def test_other_providers_have_no_downloads(self, client, provider):
@@ -213,11 +239,13 @@ class TestRequests:
 
     @pytest.fixture
     def ask(self, monkeypatch):
-        def ask(provider):
+        def ask(provider, error=None):
             sent = {}
 
             def completion(**options):
                 sent.update(options)
+                if error:
+                    raise litellm.BadRequestError(error, model="sample", llm_provider="openai")
                 return litellm.ModelResponse(choices=[{"message": {"content": "{}"}, "finish_reason": "stop"}])
 
             monkeypatch.setattr(litellm_provider, "completion", completion)
@@ -241,6 +269,15 @@ class TestRequests:
         ResumeAIWorkflows(provider).generate_cover_letter(resume, "Sample job", job_analysis_data={"position_title": "Tester"})
         assert sent["max_tokens"] == 4096
 
+    def test_lm_studio(self, ask):
+        sent, _ = ask("lmstudio")
+        assert sent["extra_body"] == {"reasoning_effort": "none"}
+        assert sent["response_format"]["type"] == "json_schema"  # LM Studio refuses "json_object"
+
     def test_hosted_ai_gets_none_of_this(self, ask):
         sent, _ = ask("openai")
         assert not {"think", "num_ctx", "extra_body", "enable_thinking"} & set(sent)
+
+    def test_too_long_text_in_lm_studio(self, ask):
+        _, result = ask("lmstudio", error=f'Engine protocol predict request returned 400: {{"message": "{TOO_LONG}"}}')
+        assert "they need 10028 tokens" in result["error"] and "In LM Studio, load the model" in result["error"]
