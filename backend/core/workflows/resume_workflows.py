@@ -14,6 +14,38 @@ from backend.core.infrastructure.providers.local_provider_config import get_max_
 
 logger = logging.getLogger(__name__)
 
+# A greeting counts only at the very start and only as whole words, so a letter
+# that begins with "Highly motivated" or "Hello Fresh is" is left alone.
+_GREETING = re.compile(
+    r"(?:dear(?:[ \t]+[^\s,:]+){1,8}|to[ \t]+whom[ \t]+it[ \t]+may[ \t]+concern|(?:hello|hi|greetings)(?:[ \t]+(?:there|all|everyone|team|hiring[ \t]+(?:manager|team)))?)"
+    r"[ \t]*(?:[,:!]|(?=\n)|\Z)\s*",
+    re.IGNORECASE,
+)
+
+# A sign-off is a line with nothing on it but the closing words, and possibly a name.
+_SIGN_OFF = re.compile(
+    r"(?:(?:yours\s+)?(?:very\s+)?(?:sincerely|faithfully|truly|respectfully|cordially|warmly)(?:\s+yours)?"
+    r"|respectfully\s+submitted"
+    r"|(?:with\s+)?(?:(?:best|kind|kindest|warm|warmest)\s+)?regards"
+    r"|(?:with\s+)?(?:best|warm|warmest)\s+wishes)"
+    r"\s*(?:[.!]|,(?:\s*\S+){0,4})?",
+    re.IGNORECASE,
+)
+
+
+def _remove_sign_off(text: str) -> str:
+    """Remove a closing such as "Sincerely," and the name or contact lines under it."""
+    lines = text.rstrip().split("\n")
+    filled = [i for i, line in enumerate(lines) if line.strip()]
+    for position in range(len(filled) - 1, max(len(filled) - 5, -1), -1):
+        line = lines[filled[position]].strip().strip("*_").strip()
+        if _SIGN_OFF.fullmatch(line):
+            return "\n".join(lines[:filled[position]]).rstrip()
+        if len(line) > 60 or len(line.split()) > 6:
+            break
+    return text
+
+
 class ResumeAIWorkflows:
     """
     Business logic class for AI-powered resume and job application workflows.
@@ -306,24 +338,10 @@ class ResumeAIWorkflows:
         """Fix common issues in generated cover letters and ensure it's body content only."""
         processed = cover_letter.strip()
         
-        greeting_patterns = [
-            r'^Dear\s+[^,\n]+,?\s*\n?',  # Dear [Name],
-            r'^Dear\s+Hiring\s+Manager,?\s*\n?',  # Dear Hiring Manager,
-            r'^To\s+Whom\s+It\s+May\s+Concern,?\s*\n?',  # To Whom It May Concern,
-            r'^Hello,?\s*\n?',  # Hello,
-            r'^Hi,?\s*\n?',  # Hi,
-        ]
-        
-        for pattern in greeting_patterns:
-            processed = re.sub(pattern, '', processed, flags=re.IGNORECASE | re.MULTILINE)
-        
-        # Don't remove "thank you" phrases in the middle of the letter!
-        if processed.strip():
-            lines = processed.split('\n')
-            closing_keywords = ['sincerely', 'best regards', 'yours truly', 'kind regards', 'respectfully', 'warmly', 'regards']
-            while lines and any(keyword in lines[-1].lower() for keyword in closing_keywords):
-                lines.pop()
-            processed = '\n'.join(lines)
+        greeting = _GREETING.match(processed)
+        if greeting:
+            processed = processed[greeting.end():]
+        processed = _remove_sign_off(processed)
         
         processed = re.sub(r'\u2014', '; ', processed)
         processed = re.sub(r'\n\s*\n\s*\n+', '\n\n', processed)
