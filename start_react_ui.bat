@@ -139,23 +139,18 @@ if exist ".venv\Scripts\uvicorn.exe" (
 echo.
 
 echo [3/5] Checking Playwright browsers...
-dir /b "%LOCALAPPDATA%\ms-playwright\chromium-*" >nul 2>&1
+REM Playwright needs one exact browser version. This does nothing if it is already there.
+echo The first run may take a few minutes (downloading ~150MB)...
+.venv\Scripts\python.exe -m playwright install chromium
 if errorlevel 1 (
-    echo Installing Playwright browsers...
-    echo This may take a few minutes on first run (downloading ~150MB)...
-    uv run playwright install chromium
-    if errorlevel 1 (
-        echo.
-        echo ERROR: Failed to install Playwright browsers
-        echo PDF generation will not work without this
-        echo.
-        pause
-        exit /b 1
-    )
-    echo Playwright browsers installed successfully
-) else (
-    echo Playwright browsers already installed
+    echo.
+    echo ERROR: Failed to install Playwright browsers
+    echo PDF generation will not work without this
+    echo.
+    pause
+    exit /b 1
 )
+echo Playwright browsers ready
 echo.
 
 echo [4/5] Checking Node.js dependencies...
