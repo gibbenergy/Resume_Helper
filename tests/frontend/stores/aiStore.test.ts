@@ -108,3 +108,54 @@ describe('AI Store: key test', () => {
     expect(store()).toMatchObject({ error: null, hasSavedKey: true, apiKey: '' });
   });
 });
+
+describe('AI Store: failures', () => {
+  const resume = { personal_info: { full_name: 'Sample' } } as any;
+  const failed = { success: false, error: 'Sample outage' };
+  const analysis = { success: true, analysis: { match_score: 80 } } as any;
+
+  const tasks = [
+    ['tailorResume', 'tailorResume', 'tailoredResume', { success: true, tailored_resume: { summary: 'Good' } }],
+    ['generateCoverLetter', 'generateCoverLetter', 'coverLetter', { success: true, body_content: 'Good' }],
+    ['getImprovementSuggestions', 'getImprovementSuggestions', 'improvementSuggestions', { success: true, content: '- Good' }],
+  ] as const;
+
+  it.each(tasks)('%s shows the reason and keeps the earlier result', async (action, call, result, good) => {
+    useAIStore.setState({ jobAnalysis: analysis });
+    server[call].mockResolvedValueOnce(good);
+    await store()[action](resume, 'Job');
+    expect(store()[result]).toEqual(good);
+    expect(store().error).toBeNull();
+    expect(store().processingStatus).toContain('successfully');
+    const edited = store().editedContent;
+
+    server[call].mockResolvedValueOnce(failed);
+    await store()[action](resume, 'Job');
+    expect(store()[result]).toEqual(good);
+    expect(store().editedContent).toEqual(edited);
+    expect(store().error).toBe('Sample outage');
+    expect(store().processingStatus).not.toContain('successfully');
+    expect(store()).toMatchObject({ tailoring: false, generatingCoverLetter: false, gettingSuggestions: false });
+  });
+
+  it('does not tailor when the automatic analysis failed', async () => {
+    server.analyzeJob.mockResolvedValue(failed);
+    await store().tailorResume(resume, 'Job');
+    expect(server.tailorResume).not.toHaveBeenCalled();
+    expect(store()).toMatchObject({ error: 'Sample outage', tailoring: false, tailoredResume: null });
+  });
+
+  it('does not keep a failed or outdated analysis', async () => {
+    useAIStore.setState({ jobAnalysis: analysis });
+    server.analyzeJob.mockResolvedValue({ ...failed, analysis: {} });
+    await store().analyzeJob('Another job', resume);
+    expect(store()).toMatchObject({ jobAnalysis: null, error: 'Sample outage', analyzing: false });
+  });
+
+  it('shows what the LiteLLM update really answered', async () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    server.updateLiteLLM.mockResolvedValue({ success: true, message: 'No internet connectivity' });
+    await store().updateLiteLLM();
+    expect(alert).toHaveBeenCalledWith('No internet connectivity');
+  });
+});

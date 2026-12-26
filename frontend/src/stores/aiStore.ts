@@ -269,9 +269,9 @@ export const useAIStore = create<AIStore>((set, get) => ({
         // After updating LiteLLM, refresh the cost to get updated pricing
         await get().loadCost();
         // Show success message
-        alert(response.data?.message || 'LiteLLM updated successfully');
+        alert(response.message || 'LiteLLM updated successfully');
       } else {
-        alert(response.data?.message || 'Failed to update LiteLLM');
+        alert(response.message || 'Failed to update LiteLLM');
       }
     } catch (error) {
       console.error('Failed to update LiteLLM:', error);
@@ -315,7 +315,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
         get().updateAIStatus();
       } else {
         set({ 
-          jobAnalysis: result, 
+          jobAnalysis: null, 
           analyzing: false, 
           processingStatus: result.error || 'Analysis failed',
           error: result.error || 'The LLM response is missing required fields. Please try a different model or check your model configuration.'
@@ -355,6 +355,14 @@ export const useAIStore = create<AIStore>((set, get) => ({
             jobUrl: analysisObj.job_url || get().jobUrl,
           });
           get().updateAIStatus();
+        } else {
+          set({
+            tailoring: false,
+            processingStatus: 'Analysis failed',
+            error: analysisResult.error || 'The job could not be analyzed, so the resume was not tailored.',
+          });
+          await get().loadCost();
+          return;
         }
       }
       
@@ -378,7 +386,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
           },
         });
       } else {
-        set({ tailoredResume: result, tailoring: false, processingStatus: 'Resume tailored successfully!' });
+        set({ tailoring: false, processingStatus: 'Tailoring failed', error: result.error || 'Failed to tailor resume' });
       }
       // Refresh cost after operation
       await get().loadCost();
@@ -417,7 +425,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
           },
         });
       } else {
-        set({ generatingCoverLetter: false, coverLetter: result, processingStatus: 'Cover letter generated successfully!' });
+        set({ generatingCoverLetter: false, processingStatus: 'Cover letter failed', error: result.error || 'Failed to generate cover letter' });
       }
       // Refresh cost after operation
       await get().loadCost();
@@ -453,7 +461,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
           },
         });
       } else {
-        set({ improvementSuggestions: result, gettingSuggestions: false, processingStatus: 'Improvement suggestions generated successfully!' });
+        set({ gettingSuggestions: false, processingStatus: 'Suggestions failed', error: result.error || 'Failed to get improvement suggestions' });
       }
       // Refresh cost after operation
       await get().loadCost();

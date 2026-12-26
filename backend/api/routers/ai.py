@@ -163,10 +163,7 @@ async def get_improvement_suggestions(
                 )
             except Exception as cost_error:
                 logging.warning(f"Cost tracking failed: {cost_error}")
-        if isinstance(result, dict):
-            return result
-        else:
-            return {"content": result, "success": True}
+        return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error getting suggestions: {str(e)}")
 
