@@ -408,7 +408,10 @@ class ResumeAIWorkflows:
         
         if result["success"]:
             try:
-                tailored_professional_content = json.loads(result["content"])
+                # Extract JSON from response (handles markdown code blocks)
+                tailored_professional_content = json.loads(self._extract_json_from_response(result["content"]))
+                if not isinstance(tailored_professional_content, dict):
+                    return {"success": False, "error": "The AI's answer was not in the expected format. Please try again or choose another model."}
                 
                 # Log AI response structure for debugging
                 logger.info(f"🔍 AI Response Structure: keys = {list(tailored_professional_content.keys())}")
@@ -551,7 +554,7 @@ class ResumeAIWorkflows:
                     "privacy_protected": True
                 }
             except json.JSONDecodeError:
-                return {"success": False, "error": "Failed to parse JSON"}
+                return {"success": False, "error": "The AI's answer was not in the expected format. Please try again or choose another model."}
         return {"success": False, "error": result["error"]}
     
     def get_improvement_suggestions(self, resume_data: Dict, job_description: str, 
