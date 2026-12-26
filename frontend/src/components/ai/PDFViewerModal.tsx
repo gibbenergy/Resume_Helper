@@ -213,18 +213,21 @@ export function PDFViewerModal({
       case 'summary':
         filename = `job_analysis_${timestamp}.pdf`;
         break;
-      case 'tailored':
+      case 'tailored': {
         const company = (data && 'tailored_resume' in data && data.tailored_resume?.company_name) || 'company';
         filename = `${String(company).toLowerCase().replace(/\s+/g, '_')}_resume_${timestamp}.pdf`;
         break;
-      case 'cover-letter':
+      }
+      case 'cover-letter': {
         const coverCompany = (data && 'company_name' in data && (data as any).company_name) || 'company';
         filename = `${String(coverCompany).toLowerCase().replace(/\s+/g, '_')}_cover_letter_${timestamp}.pdf`;
         break;
-      case 'suggestions':
+      }
+      case 'suggestions': {
         const suggCompany = analysisObj?.company_name || 'company';
         filename = `${String(suggCompany).toLowerCase().replace(/\s+/g, '_')}_suggestions_${timestamp}.pdf`;
         break;
+      }
     }
 
     const link = document.createElement('a');
@@ -242,6 +245,8 @@ export function PDFViewerModal({
       setEditContent(content);
       generatePDF();
     }
+    // Only when the window opens or shows another result, not on every edit
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, data, type]);
 
   // Cleanup PDF URL on unmount

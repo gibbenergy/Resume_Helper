@@ -28,14 +28,14 @@ jobs:
     - name: Lint frontend code
       run: |
         cd frontend
-        npm run lint || true
+        npm run lint
 
     - name: Type check
       run: |
         cd frontend
-        npm run type-check || npx tsc --noEmit || true
+        npx tsc --noEmit
 
-    - name: Run frontend tests (112 tests)
+    - name: Run frontend tests
       run: |
         cd frontend
         npx vitest run --reporter=verbose

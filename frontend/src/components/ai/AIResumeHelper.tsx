@@ -106,6 +106,8 @@ export function AIResumeHelper() {
     }
     // User Prompt always shows as pill (collapsed) by default
     setIsUserPromptExpanded(false);
+    // Only once, when the page opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadProviders, loadSettings, loadCost, setUserPrompt]);
 
   // Note: User prompt persistence is now handled by the Save button, not automatically
