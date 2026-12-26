@@ -137,6 +137,15 @@ def test_unknown_price_is_not_shown_as_free(app, monkeypatch):
     assert app.display == f"${price(app.openai):.6f} + 2 answers with unknown price"
 
 
+def test_model_with_another_provider_in_its_name_has_its_own_price(app, monkeypatch):
+    """Groq offers models such as "openai/gpt-oss-120b", which LiteLLM took for OpenAI models."""
+    info = {"litellm_provider": "groq", "mode": "chat", "input_cost_per_token": 1e-06, "output_cost_per_token": 2e-06}
+    monkeypatch.setitem(litellm.model_cost, "groq/openai/sample-model", info)
+    app.choose("Groq (High-Speed)", "groq/openai/sample-model")
+    app.ask("generate-cover-letter")
+    assert app.display == "$0.011000"
+
+
 def test_key_test_is_counted(app, client):
     client.post("/api/ai/test-api-key", json={"provider": "OpenAI", "api_key": "sk-made-up", "model": app.openai})
     assert app.total == pytest.approx(price(app.openai))

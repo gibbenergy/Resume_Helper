@@ -50,7 +50,8 @@ class SessionCost:
         if not model_catalog.has_price(provider, model):
             return None
         try:
-            return litellm.completion_cost(completion_response=answer, model=model)
+            return litellm.completion_cost(completion_response=answer, model=model,
+                                           custom_llm_provider=model_catalog.PREFIXES.get(provider, provider))
         except Exception as e:
             logger.warning(f"Could not calculate the cost for {model}: {type(e).__name__}")
             return None
