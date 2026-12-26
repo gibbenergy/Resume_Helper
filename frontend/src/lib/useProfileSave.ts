@@ -10,10 +10,11 @@ export interface SavedProfile {
 }
 
 export function useProfileSave() {
-  const { resumeData, activeProfileName } = useResumeStore();
   const { toast } = useToast();
 
   const saveProfile = async () => {
+    // Read at this moment, so an entry stored just before is included
+    const { resumeData, activeProfileName } = useResumeStore.getState();
     // Use activeProfileName if set (from Personal Info save), otherwise fall back to full_name
     const profileName = activeProfileName || resumeData.personal_info?.full_name || 'Untitled Profile';
 

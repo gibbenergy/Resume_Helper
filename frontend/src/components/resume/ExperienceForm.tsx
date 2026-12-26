@@ -1,5 +1,4 @@
-import { useState, useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import { useState } from 'react';
 import { useResumeStore } from '@/stores/resumeStore';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,84 +15,53 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/use-toast';
-import { useProfileSave } from '@/lib/useProfileSave';
+import { useEntryForm } from '@/lib/useEntryForm';
 import type { ExperienceEntry } from '@/lib/types';
 import { Briefcase, RotateCcw, Trash2, Plus, Pencil, Save, ChevronUp, ChevronDown } from 'lucide-react';
+
+const EMPTY = {
+  company: '',
+  position: '',
+  location: '',
+  start_date: '',
+  end_date: '',
+  description: '',
+  achievements: '',
+};
 
 export function ExperienceForm() {
   const { resumeData, addExperience, removeExperience, clearExperience, updateExperience, moveExperienceUp, moveExperienceDown } = useResumeStore();
   const { toast } = useToast();
-  const { saveProfile } = useProfileSave();
-  const { register, handleSubmit, reset } = useForm<ExperienceEntry>({
-    defaultValues: {
-      company: '',
-      position: '',
-      location: '',
-      start_date: '',
-      end_date: '',
-      description: '',
-      achievements: [],
-    },
-  });
-  const [achievementsText, setAchievementsText] = useState('');
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [showClearDialog, setShowClearDialog] = useState(false);
-
-  // Populate form when editing
-  useEffect(() => {
-    if (selectedIndex !== null && resumeData.experience?.[selectedIndex]) {
-      const experience = resumeData.experience[selectedIndex];
-      reset({
-        company: experience.company || '',
-        position: experience.position || '',
-        location: experience.location || '',
-        start_date: experience.start_date || '',
-        end_date: experience.end_date || '',
-        description: experience.description || '',
-        achievements: [],
-      });
-      setAchievementsText(
-        experience.achievements?.map(a => `- ${a}`).join('\n') || ''
-      );
-    }
-  }, [selectedIndex, resumeData.experience, reset]);
-
-  const onSubmit = (data: ExperienceEntry) => {
-    const achievements = achievementsText
-      .split('\n')
-      .map(line => line.trim())
-      .filter(line => line && (line.startsWith('- ') || line.startsWith('-')))
-      .map(line => line.replace(/^-\s*/, ''));
-    
-    const experienceData = {
+  const { register, submit, save, edit, close, editing } = useEntryForm<typeof EMPTY, ExperienceEntry>(EMPTY, (data, editing) => {
+    const entry = {
       ...data,
-      achievements,
+      achievements: data.achievements
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.startsWith('-'))
+        .map((line) => line.replace(/^-\s*/, '')),
     };
-
-    if (selectedIndex !== null) {
-      // Update existing entry
-      updateExperience(selectedIndex, experienceData);
+    const index = editing ? resumeData.experience.indexOf(editing) : -1;
+    if (index >= 0) {
+      updateExperience(index, entry);
       toast({
         title: 'Experience updated',
         description: `${data.position} at ${data.company} has been updated.`,
       });
-      setSelectedIndex(null);
     } else {
-      // Add new entry
-      addExperience(experienceData);
+      addExperience(entry);
       toast({
         title: 'Experience added',
         description: `${data.position} at ${data.company} has been added to your resume.`,
       });
     }
-    reset();
-    setAchievementsText('');
-  };
+  });
 
   const handleRemove = (index: number) => {
     const experience = resumeData.experience?.[index];
     removeExperience(index);
-    if (selectedIndex === index) setSelectedIndex(null);
+    if (experience === editing) close();
     toast({
       title: 'Experience removed',
       description: experience ? `${experience.position} at ${experience.company} has been removed.` : 'Experience entry removed.',
@@ -104,6 +72,7 @@ export function ExperienceForm() {
   const handleClearAll = () => {
     const count = resumeData.experience?.length || 0;
     clearExperience();
+    if (editing) close();
     toast({
       title: 'All experience cleared',
       description: `${count} experience ${count === 1 ? 'entry' : 'entries'} removed.`,
@@ -112,7 +81,9 @@ export function ExperienceForm() {
   };
 
   const handleEdit = (index: number) => {
-    setSelectedIndex(index);
+    edit(resumeData.experience[index], {
+      achievements: resumeData.experience[index].achievements?.map((a) => `- ${a}`).join('\n'),
+    });
     const formElement = document.getElementById('experience-form');
     if (formElement) {
       formElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -125,9 +96,7 @@ export function ExperienceForm() {
 
   const confirmClear = () => {
     clearExperience();
-    reset();
-    setAchievementsText('');
-    setSelectedIndex(null);
+    close();
     setShowClearDialog(false);
     toast({
       title: 'Experience cleared',
@@ -158,14 +127,14 @@ export function ExperienceForm() {
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
-                <p>{selectedIndex !== null ? 'Update entry' : 'Add to History'}</p>
+                <p>{editing ? 'Update entry' : 'Add to History'}</p>
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
         </div>
       </CardHeader>
       <CardContent className="space-y-6">
-        <form id="experience-form" onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <form id="experience-form" onSubmit={submit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="company" className="text-xs font-semibold text-muted-foreground">
@@ -227,9 +196,8 @@ export function ExperienceForm() {
               id="achievements"
               rows={3}
               className="text-sm"
-              value={achievementsText}
-              onChange={(e) => setAchievementsText(e.target.value)}
               placeholder="- Achievement 1&#10;- Achievement 2"
+              {...register('achievements')}
             />
           </div>
 
@@ -237,7 +205,7 @@ export function ExperienceForm() {
           <div className="flex justify-center gap-2 pt-4">
             <Button 
               type="button"
-              onClick={saveProfile}
+              onClick={save}
             >
               <Save className="mr-2 h-4 w-4" />
               Save

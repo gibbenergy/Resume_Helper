@@ -1,5 +1,4 @@
-import { useState, useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import { useState } from 'react';
 import { useResumeStore } from '@/stores/resumeStore';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,66 +15,44 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/use-toast';
-import { useProfileSave } from '@/lib/useProfileSave';
+import { useEntryForm } from '@/lib/useEntryForm';
 import type { ProjectEntry } from '@/lib/types';
 import { FolderKanban, RotateCcw, Trash2, Plus, Pencil, Save, ChevronUp, ChevronDown } from 'lucide-react';
+
+const EMPTY = {
+  name: '',
+  description: '',
+  technologies: '',
+  url: '',
+  start_date: '',
+  end_date: '',
+};
 
 export function ProjectsForm() {
   const { resumeData, addProject, removeProject, clearProjects, updateProject, moveProjectUp, moveProjectDown } = useResumeStore();
   const { toast } = useToast();
-  const { saveProfile } = useProfileSave();
-  const { register, handleSubmit, reset } = useForm<ProjectEntry>({
-    defaultValues: {
-      name: '',
-      description: '',
-      technologies: '',
-      url: '',
-      start_date: '',
-      end_date: '',
-    },
-  });
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [showClearDialog, setShowClearDialog] = useState(false);
-
-  // Populate form when editing
-  useEffect(() => {
-    if (selectedIndex !== null && resumeData.projects?.[selectedIndex]) {
-      const project = resumeData.projects[selectedIndex];
-      reset({
-        name: project.name || '',
-        description: project.description || '',
-        technologies: project.technologies || '',
-        url: project.url || '',
-        start_date: project.start_date || '',
-        end_date: project.end_date || '',
-      });
-    }
-  }, [selectedIndex, resumeData.projects, reset]);
-
-  const onSubmit = (data: ProjectEntry) => {
-    if (selectedIndex !== null) {
-      // Update existing entry
-      updateProject(selectedIndex, data);
+  const { register, submit, save, edit, close, editing } = useEntryForm<ProjectEntry>(EMPTY, (data, editing) => {
+    const index = editing ? resumeData.projects.indexOf(editing) : -1;
+    if (index >= 0) {
+      updateProject(index, data);
       toast({
         title: 'Project updated',
         description: `${data.name} has been updated.`,
       });
-      setSelectedIndex(null);
     } else {
-      // Add new entry
       addProject(data);
       toast({
         title: 'Project added',
         description: `${data.name} has been added to your resume.`,
       });
     }
-    reset();
-  };
+  });
 
   const handleRemove = (index: number) => {
     const project = resumeData.projects?.[index];
     removeProject(index);
-    if (selectedIndex === index) setSelectedIndex(null);
+    if (project === editing) close();
     toast({
       title: 'Project removed',
       description: project ? `${project.name} has been removed.` : 'Project entry removed.',
@@ -86,6 +63,7 @@ export function ProjectsForm() {
   const handleClearAll = () => {
     const count = resumeData.projects?.length || 0;
     clearProjects();
+    if (editing) close();
     toast({
       title: 'All projects cleared',
       description: `${count} project ${count === 1 ? 'entry' : 'entries'} removed.`,
@@ -94,7 +72,7 @@ export function ProjectsForm() {
   };
 
   const handleEdit = (index: number) => {
-    setSelectedIndex(index);
+    edit(resumeData.projects[index]);
     const formElement = document.getElementById('projects-form');
     if (formElement) {
       formElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -107,8 +85,7 @@ export function ProjectsForm() {
 
   const confirmClear = () => {
     clearProjects();
-    reset();
-    setSelectedIndex(null);
+    close();
     setShowClearDialog(false);
     toast({
       title: 'Projects cleared',
@@ -139,14 +116,14 @@ export function ProjectsForm() {
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
-                <p>{selectedIndex !== null ? 'Update entry' : 'Add to History'}</p>
+                <p>{editing ? 'Update entry' : 'Add to History'}</p>
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
         </div>
       </CardHeader>
       <CardContent className="space-y-6">
-        <form id="projects-form" onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <form id="projects-form" onSubmit={submit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="name" className="text-xs font-semibold text-muted-foreground">
@@ -199,7 +176,7 @@ export function ProjectsForm() {
           <div className="flex justify-center gap-2 pt-4">
             <Button 
               type="button"
-              onClick={saveProfile}
+              onClick={save}
             >
               <Save className="mr-2 h-4 w-4" />
               Save
