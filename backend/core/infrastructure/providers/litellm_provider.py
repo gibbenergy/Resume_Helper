@@ -55,35 +55,6 @@ class LiteLLMProvider:
         names = EnvLoader.KEY_NAMES.get(self.provider, ())
         return next((os.environ[name] for name in names if os.getenv(name)), None)
     
-    def get_base_url(self) -> Optional[str]:
-        """Get the current base URL."""
-        return self.custom_base_url
-    
-    def get_model_info(self, model_name: Optional[str] = None) -> Dict[str, Any]:
-        """
-        Get information about a specific model.
-        
-        Args:
-            model_name: Name of the model, defaults to current model
-            
-        Returns:
-            Dictionary with model information
-        """
-        target_model = model_name or self.current_model
-        
-        if "/" in target_model:
-            model_provider = target_model.split("/")[0]
-        else:
-            model_provider = self.provider
-        
-        return {
-            "model": target_model,
-            "provider": model_provider,
-            "current_provider": self.provider,
-            "is_current": target_model == self.current_model,
-            "available_in_provider": target_model in self.get_available_models()
-        }
-    
     def _call_litellm_completion(self, messages: List[Dict[str, str]], model: Optional[str] = None, **kwargs) -> Tuple[Optional[Dict], Optional[str]]:
         """Call LiteLLM completion API with error handling."""
         try:
@@ -284,19 +255,6 @@ class LiteLLMProvider:
                 "request_id": request_id
             }
     
-    def get_available_models(self) -> List[str]:
-        """Get available models for the current provider."""
-        return model_catalog.list_models(self.provider)
-    
-    def set_model(self, model_name: str) -> str:
-        """Set the model to use."""
-        available_models = self.get_available_models()
-        if model_name not in available_models:
-            return f"Model {model_name} not available. Available: {available_models}"
-        
-        self.current_model = model_name
-        return f"Model set to {model_name}"
-    
     def check_connection(self) -> Tuple[bool, str]:
         """Ask for a very short answer to see whether the key, model and address work."""
         response, error = self._call_litellm_completion([{"role": "user", "content": "Hello"}], max_tokens=16)
@@ -307,10 +265,6 @@ class LiteLLMProvider:
             return True, "✅ Connection successful" if self.is_local else "✅ API key is valid"
         return False, error or "The AI did not answer."
     
-    def get_provider_name(self) -> str:
-        """Get the name of the current AI provider."""
-        return f"litellm-{self.provider}"
-
     def _parse_reasoning_response(self, content: str) -> str:
         """Parse DeepSeek R1 reasoning response to extract final answer from thinking tags."""
         
