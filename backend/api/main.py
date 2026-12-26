@@ -45,7 +45,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         failed_fields,
     )
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        status_code=422,  # the named constant differs between Starlette versions
         content={"detail": sanitized_errors},
     )
 

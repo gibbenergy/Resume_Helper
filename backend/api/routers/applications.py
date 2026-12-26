@@ -81,7 +81,6 @@ async def create_application(
     logger = logging.getLogger(__name__)
     try:
         app_data = request.dict(exclude_none=True)
-        logger.info(f"Creating application with data: company={app_data.get('company')}, position={app_data.get('position')}, job_url={app_data.get('job_url', '')[:50]}...")
         result = workflows.create_application(app_data)
 
         if result.is_success():
@@ -92,7 +91,8 @@ async def create_application(
             }
         else:
             error_msg = result.get_error_message()
-            logger.warning(f"Application creation failed: {error_msg}")
+            # The message can name the company, so it is returned but not logged
+            logger.warning("Application creation failed")
             raise HTTPException(
                 status_code=400,
                 detail=error_msg

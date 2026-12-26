@@ -383,7 +383,7 @@ class LiteLLMProvider:
                             f"    lemonade-server serve --ctx-size 8192\n\n"
                             f"This will restart Lemonade with 8192 token context (enough for Resume Helper)."
                         )
-                    logger.error(f"Lemonade error: {error_msg}")
+                    logger.error("Lemonade returned an error")
                     return None, error_msg
                 
                 # Extract content, handling reasoning_content for DeepSeek-R1 models
@@ -405,7 +405,7 @@ class LiteLLMProvider:
                     
                     logger.info(f"Extracted content length: {len(content)}")
                 else:
-                    logger.error(f"No choices in response! Data: {data}")
+                    logger.error(f"No choices in response! Fields received: {list(data)}")
                     return None, f"Lemonade returned empty response. Check server logs."
                 
                 # Check if hit token limit
@@ -459,7 +459,7 @@ class LiteLLMProvider:
                                 refusal = provider_fields.get('refusal')
                         
                         if refusal:
-                            logger.error(f"LLM refused to generate content: {refusal}")
+                            logger.error("LLM refused to generate content")
                         elif finish_reason == 'length':
                             logger.error(f"LLM hit token limit (finish_reason=length). Consider increasing max_tokens.")
                         
@@ -472,7 +472,7 @@ class LiteLLMProvider:
                     # Store finish_reason in result for caller to check
                     if finish_reason == 'length' and len(content) < 100:
                         # Response was truncated and is too short
-                        logger.error(f"❌ LLM response truncated and incomplete. Content: {content[:100]}")
+                        logger.error(f"❌ LLM response truncated and incomplete ({len(content)} chars)")
                         return None, f"Response was truncated (finish_reason=length). Only received {len(content)} characters. Please increase max_tokens or reduce input size."
             
             model_used = getattr(response, 'model', model_to_use)
@@ -488,7 +488,8 @@ class LiteLLMProvider:
             return result, None
         except Exception as e:
             error_msg = f"LiteLLM completion failed: {str(e)}"
-            logger.error(error_msg)
+            # The full message can quote the key or the prompt, so it is returned but not logged
+            logger.error(f"LiteLLM completion failed: {type(e).__name__} (status: {getattr(e, 'status_code', 'none')})")
             return None, error_msg
     
     def prompt_function(self, messages: List[Dict[str, str]], request_id: Optional[str] = None, 
@@ -557,7 +558,7 @@ class LiteLLMProvider:
             
             return "✅ API key is valid" if response else f"❌ API key test failed: {error}"
         except Exception as e:
-            logger.error(f"API key test failed: {str(e)}", exc_info=True)
+            logger.error(f"API key test failed: {type(e).__name__}")
             return f"❌ API key test failed: {str(e)}"
     
     def set_api_key(self, api_key: str) -> str:

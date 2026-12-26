@@ -170,7 +170,7 @@ class ResumeAIWorkflows:
                 return response
             except json.JSONDecodeError as e:
                 logger.error(f"❌ JSON parsing failed for job analysis")
-                logger.error(f"Raw response (first 500 chars): {result['content'][:500]}")
+                logger.error(f"Response length: {len(result['content'])} chars")
                 logger.error(f"JSON decode error: {e}")
                 
                 # Try with extracted JSON
@@ -655,7 +655,7 @@ class ResumeAIWorkflows:
                 }
             except json.JSONDecodeError as e:
                 logger.error(f"Failed to parse improvement suggestions JSON: {e}")
-                logger.error(f"Raw response: {result['content'][:500]}")
+                logger.error(f"Response length: {len(result['content'])} chars")
                 
                 # Try to extract JSON from markdown code blocks if present
                 json_content = self._extract_json_from_response(result["content"])
