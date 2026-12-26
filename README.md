@@ -23,7 +23,17 @@ Resume Helper is an open-source AI resume builder designed for job seekers who v
 
 ### Privacy by Design
 
-Your personal information never leaves your computer unless you explicitly choose to use cloud AI providers. When using external APIs, Resume Helper automatically strips personally identifiable information from requests. For maximum privacy, run entirely offline with local LLM providers like Ollama, llama.cpp, LM Studio, or Lemonade.
+Your resumes, applications and documents are stored only on your computer. Resume data is sent out only when you use a cloud AI provider.
+
+| Removed before anything goes to an AI | Sent to the AI, because it needs it to help you |
+|---|---|
+| Name, email, phone, address, citizenship and expected salary | Summary, employers, job titles, schools, dates and locations |
+| The LinkedIn, GitHub and portfolio links in Personal Info | Achievements, skills, projects, certifications and other sections, including their links and credential IDs |
+| | The job description and your own instructions |
+
+Text is sent as you wrote it. If your summary or an achievement contains your name or phone number, the AI provider receives it.
+
+For maximum privacy, use a local AI such as Ollama, llama.cpp, LM Studio or Lemonade. Your data then stays on your computer. At startup the app downloads LiteLLM's public list of AI models and prices; that request contains none of your data.
 
 ### Complete Job Application Automation
 
