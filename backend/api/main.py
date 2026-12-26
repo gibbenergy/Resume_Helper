@@ -5,12 +5,16 @@ FastAPI main application entry point.
 import logging
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from backend.api.routers import resume, ai, applications, pdf, profiles
 
 logger = logging.getLogger(__name__)
+
+# The app's own address. The start script and frontend/vite.config.ts use the same port.
+APP_ORIGINS = ["http://localhost:5174", "http://127.0.0.1:5174"]
 
 app = FastAPI(
     title="Resume Helper API",
@@ -30,14 +34,34 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         content={"detail": exc.errors(), "body": exc.body},
     )
 
-# CORS middleware - configure appropriately for your deployment
+# Only the app's own pages may read replies
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=APP_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def refuse_other_websites(request: Request, call_next):
+    """
+    Refuse requests sent by pages of any other website.
+
+    The CORS rules above only stop other sites from reading replies. Without
+    this check their requests would still run, and could change or delete data.
+    """
+    origin = request.headers.get("origin")
+    if origin is not None and origin not in APP_ORIGINS:
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content={"detail": "Requests from other websites are not allowed"},
+        )
+    return await call_next(request)
+
+
+# Refuse addresses that only pretend to be this computer (DNS rebinding)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
 # Include routers
 app.include_router(resume.router)
@@ -61,6 +85,6 @@ async def health():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="127.0.0.1", port=5000)
 
  

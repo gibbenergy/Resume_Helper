@@ -44,7 +44,7 @@ Terminal 1 (Backend):
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-uvicorn backend.api.main:app --host 0.0.0.0 --port 5000
+uvicorn backend.api.main:app --host 127.0.0.1 --port 5000
 ```
 
 Terminal 2 (Frontend):
@@ -54,7 +54,7 @@ npm install
 npm run dev
 ```
 
-Access the app at: `http://localhost:5173`
+Access the app at: `http://localhost:5174`
 
 ---
 

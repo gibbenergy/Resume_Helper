@@ -169,7 +169,7 @@ def client():
     # Override the dependency to use test database
     app.dependency_overrides[get_app_workflows] = get_test_workflows
 
-    with TestClient(app) as test_client:
+    with TestClient(app, base_url="http://localhost:5000") as test_client:
         yield test_client
 
     # Clear override after test
@@ -236,7 +236,7 @@ def cleanup_test_profiles(request):
     yield  # Let tests run first
 
     # After all tests in module complete, clean up any test profiles
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://localhost:5000") as client:
         try:
             response = client.get("/api/profiles")
             if response.status_code == 200:
