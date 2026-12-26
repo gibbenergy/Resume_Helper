@@ -10,6 +10,7 @@ import re
 import hashlib
 from typing import Dict, List, Optional, Any
 import logging
+from backend.core.infrastructure.adapters.resume_loader import ResumeLoader
 from backend.core.infrastructure.providers.local_provider_config import get_max_tokens
 
 logger = logging.getLogger(__name__)
@@ -440,11 +441,10 @@ class ResumeAIWorkflows:
                                         item_copy = dict(item)
                                         if 'achievements' in item_copy:
                                             achievements = item_copy['achievements']
-                                            if isinstance(achievements, list):
-                                                # ["item1", "item2"] → "- item1\n- item2"
-                                                item_copy['achievements'] = '\n'.join([f"- {a}" for a in achievements if a])
-                                            elif not isinstance(achievements, str):
-                                                item_copy['achievements'] = ''
+                                            if not isinstance(achievements, (list, str)):
+                                                achievements = []
+                                            # ["item1", "• item2"] → "- item1\n- item2"
+                                            item_copy['achievements'] = ResumeLoader.achievements_to_text(achievements)
                                         pre_normalized.append(item_copy)
                                 
                                 normalized_items = SchemaEngine.extract_list_fields(pre_normalized, section_schema)

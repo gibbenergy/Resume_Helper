@@ -60,7 +60,7 @@ class ResumeLoader:
         raise ValueError("Could not decode JSON file with any supported encoding")
     
     @staticmethod
-    def _achievements_to_text(achievements: Any) -> str:
+    def achievements_to_text(achievements: Any) -> str:
         """Return achievements as "- item" lines, whether they were saved as a list or as text."""
         lines = achievements.splitlines() if isinstance(achievements, str) else achievements or []
         items = [re.sub(r'^[-•*]\s+', '', str(line).strip()) for line in lines if line]
@@ -96,7 +96,7 @@ class ResumeLoader:
         result.extend([""] * UIConstants.WORK_INPUT_FIELDS)
         # Turn achievements into text first; the schema would store a list as Python code
         jobs = [
-            {**job, 'achievements': ResumeLoader._achievements_to_text(job.get('achievements'))}
+            {**job, 'achievements': ResumeLoader.achievements_to_text(job.get('achievements'))}
             for job in data.get('experience') or [] if isinstance(job, dict)
         ]
         experience_data = SchemaEngine.extract_list_fields(jobs, ResumeSchema.EXPERIENCE)

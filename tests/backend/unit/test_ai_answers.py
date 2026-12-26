@@ -48,6 +48,12 @@ class TestTailoring:
         assert result["success"] is True
         assert result["tailored_resume"]["experience"][0]["achievements"] == "- New point"
 
+    @pytest.mark.parametrize("achievements", [["- New point", "\u2022 -5% scrap"], "\u2022 New point\n- -5% scrap"])
+    def test_bullets_from_the_ai_are_not_doubled(self, achievements):
+        answer = {"experience": [{"company": "Sample Co", "position": "Tester", "achievements": achievements}]}
+        result = _tailor(json.dumps(answer))
+        assert result["tailored_resume"]["experience"][0]["achievements"] == "- New point\n- -5% scrap"
+
     @pytest.mark.parametrize("content", ["Sorry, I cannot do that.", "[1, 2]", ""])
     def test_reports_unusable_answers(self, content):
         result = _tailor(content)

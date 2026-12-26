@@ -195,6 +195,13 @@ class TestAchievementsParsing:
         ])
         assert [(row[0], row[6]) for row in rows] == [("Acme", "- Built the plant"), ("Beta", "- Ran the plant")]
 
+    def test_exported_file_comes_back_unchanged(self, client):
+        """A minus sign belongs to the text; "-5% scrap" must not become "5% scrap"."""
+        jobs = [{"company": "Acme", "position": "Tester", "achievements": ["-5% scrap rate", "Cut costs", "On time -"]}]
+        exported = client.post("/api/resume/generate-json", json={"experience": jobs})
+        reply = client.post("/api/resume/load-from-json", files={"file": ("resume.json", exported.content)})
+        assert reply.json()["data"]["experience"][0]["achievements"] == jobs[0]["achievements"]
+
 
 def _load_jobs(jobs):
     form_values = ResumeLoader._convert_to_form_format({"personal_info": {"full_name": "Test"}, "experience": jobs})

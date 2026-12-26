@@ -314,3 +314,14 @@ class TestContactLineSeparators:
         )
         # Should just have the name without extra space
         assert ">John Doe<" in html or "John Doe</h1>" in html
+
+
+class TestAchievements:
+    @pytest.mark.parametrize("achievements", [["-5% scrap rate", "On time -"], "- -5% scrap rate\n- On time -"])
+    @pytest.mark.parametrize("roles", [True, False])
+    def test_minus_signs_are_printed(self, resume_template, achievements, roles):
+        """Lists come from normal exports, text comes from tailored resumes."""
+        job = {"position": "Tester", "achievements": achievements}
+        html = resume_template.render(experience=[{"company": "Acme", "roles": [job]} if roles else {"company": "Acme", **job}])
+        assert "<li>-5% scrap rate</li>" in html
+        assert "<li>On time -</li>" in html

@@ -89,7 +89,7 @@ def _convert_form_values_to_resume_data(form_values: list, resume_helper: Resume
         for row in work_data:
             if isinstance(row, list) and len(row) >= UIConstants.WORK_INPUT_FIELDS and any(str(x).strip() for x in row):
                 achievements_str = str(row[6]) if len(row) > 6 else ''
-                achievements = [a.strip('- ').strip() for a in achievements_str.split('\n') if a.strip()] if achievements_str else []
+                achievements = [a.strip().removeprefix('- ') for a in achievements_str.split('\n') if a.strip()]
                 experience.append({
                     'company': str(row[0]) if len(row) > 0 else '',
                     'position': str(row[1]) if len(row) > 1 else '',
