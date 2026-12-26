@@ -56,11 +56,12 @@ class ResumeAIWorkflows:
     LLM calls to the LiteLLMProvider for clean separation of concerns.
     """
     
-    def __init__(self, llm_provider):
+    def __init__(self, llm_provider, job_analysis_cache: Optional[Dict[str, Any]] = None):
         """Initialize with an LLM provider instance."""
         self.llm_provider = llm_provider
-        # Cache to avoid duplicate API calls for same job description
-        self._job_analysis_cache = {}
+        # Finished analyses, so asking for the same one again is free. The service passes
+        # the same dict again when the AI provider changes.
+        self._job_analysis_cache = {} if job_analysis_cache is None else job_analysis_cache
         
     # ===== JOB ANALYSIS WORKFLOWS =====
     
@@ -102,7 +103,10 @@ class ResumeAIWorkflows:
         
         from utils.privacy_manager import PrivacyManager
         sanitized_resume, _ = PrivacyManager.sanitize_resume_data(resume_data)
-        cache_key = self._create_cache_key(job_description + json.dumps(sanitized_resume))
+        # Another model gives another analysis
+        model_used = model or getattr(self.llm_provider, "current_model", None)
+        cache_key = self._create_cache_key(json.dumps(
+            [self.llm_provider.provider, model_used, job_description, sanitized_resume]))
         
         if cache_key in self._job_analysis_cache:
             logger.info("🚀 Using cached job analysis - NO API call needed!")

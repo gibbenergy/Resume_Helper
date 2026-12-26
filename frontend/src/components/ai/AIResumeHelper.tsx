@@ -578,12 +578,13 @@ export function AIResumeHelper() {
         </div>
 
         {/* Group B - Usage */}
-        <div className="flex items-center gap-2">
+        <div
+          className="flex items-center gap-2"
+          title="Estimated AI cost since you started the app, for all models, resumes and jobs. Local AI is free. Your provider's bill is the real number."
+        >
           <CreditCard className="h-3.5 w-3.5 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground">Total Cost:</span>
-          <span className="text-xs font-mono text-foreground">
-            {costDisplay.includes('$') ? costDisplay.substring(costDisplay.indexOf('$')) : costDisplay}
-          </span>
+          <span className="text-xs text-muted-foreground">This session:</span>
+          <span className="text-xs font-mono text-foreground">{costDisplay}</span>
         </div>
 
         {/* Group C - Actions */}

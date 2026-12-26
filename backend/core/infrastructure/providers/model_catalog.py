@@ -64,9 +64,17 @@ def max_output_tokens(provider: str, model: str) -> Optional[int]:
     """Return the longest answer a hosted model can give, if known."""
     if is_local_provider(provider):
         return None
+    return _info(provider, model).get("max_output_tokens")
+
+
+def has_price(provider: str, model: str) -> bool:
+    """Tell whether LiteLLM's list has a price for a hosted model. A price of 0 means free."""
+    return "input_cost_per_token" in _info(provider, model)
+
+
+def _info(provider: str, model: str) -> dict:
     name = full_name(provider, model)
-    info = litellm.model_cost.get(name) or litellm.model_cost.get(name.split("/", 1)[1]) or {}
-    return info.get("max_output_tokens")
+    return litellm.model_cost.get(name) or litellm.model_cost.get(name.split("/", 1)[1]) or {}
 
 
 def _wait_for_current_list() -> None:

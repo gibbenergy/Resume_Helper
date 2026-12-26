@@ -18,7 +18,7 @@ from litellm import completion
 from litellm.exceptions import APIError, AuthenticationError, RateLimitError, APIConnectionError
 
 from backend.core.infrastructure.config.env_loader import EnvLoader, resolve_env_file_path
-from backend.core.infrastructure.providers import model_catalog
+from backend.core.infrastructure.providers import cost_tracker, model_catalog
 from backend.core.infrastructure.providers.local_provider_config import get_base_url, is_local_provider
 
 load_dotenv(resolve_env_file_path())
@@ -166,6 +166,7 @@ class LiteLLMProvider:
                 return result, None
             
             response = completion(model=model_to_use, messages=messages, **kwargs)
+            cost_tracker.session_cost.add(self.provider, model_to_use, response)
             
             content = ""
             model_used = model_to_use

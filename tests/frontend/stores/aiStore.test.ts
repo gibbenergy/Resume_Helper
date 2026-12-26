@@ -30,7 +30,7 @@ const models = (...names: string[]) => ({ success: true, models: names, default:
 beforeEach(() => {
   vi.resetAllMocks();
   useAIStore.setState(startState, true);
-  server.getCost.mockResolvedValue({ success: true, cost: 0, display: 'Total Cost: $0.00' });
+  server.getCost.mockResolvedValue({ success: true, cost: 0, display: '$0.000000' });
   server.saveAISettings.mockResolvedValue({ success: true, has_key: true });
 });
 
@@ -99,6 +99,13 @@ describe('AI Store: key test', () => {
     server.testApiKey.mockResolvedValue({ success: false, message: 'Incorrect API key' });
     expect(await store().testApiKey()).toBe(false);
     expect(store()).toMatchObject({ error: 'Incorrect API key', hasSavedKey: false, apiKey: 'sk-wrong', testingApiKey: false });
+  });
+
+  it('updates the session cost, because the test is a small AI request', async () => {
+    server.testApiKey.mockResolvedValue({ success: true });
+    server.getCost.mockResolvedValue({ success: true, cost: 0.01, display: '$0.010000 + 1 answer with unknown price' });
+    await store().testApiKey();
+    await vi.waitFor(() => expect(store().costDisplay).toBe('$0.010000 + 1 answer with unknown price'));
   });
 
   it('clears the typed key after it was saved', async () => {

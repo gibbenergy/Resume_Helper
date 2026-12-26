@@ -80,7 +80,7 @@ https://github.com/user-attachments/assets/ea617f6f-fb20-44fa-9bba-d45a1c36756d
 | Cover Letters | Context-aware cover letter generation |
 | Application Tracker | Status tracking, interview pipeline, document management |
 | PDF/DOCX Export | Professional document generation via Playwright |
-| Cost Tracking | Monitor API usage costs across all providers |
+| Cost Tracking | Estimated AI cost of the current session, across all providers |
 | Profile Management | Save multiple resume versions for different roles |
 
 ---

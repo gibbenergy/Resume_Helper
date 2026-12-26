@@ -21,7 +21,7 @@ interface AIStore {
   availableProviders: string[];
   availableModels: string[];
   
-  // Cost tracking
+  // Estimated AI cost since the app was started
   totalCost: number;
   costDisplay: string;
   
@@ -124,7 +124,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
   availableProviders: [],
   availableModels: [],
   totalCost: 0.0,
-  costDisplay: 'Total Cost: $0.000000',
+  costDisplay: '$0.000000',
   jobAnalysis: null,
   tailoredResume: null,
   coverLetter: null,
@@ -178,6 +178,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
       // Without a typed key, the backend tests the saved one
       const keyToTest = LOCAL_PROVIDERS.includes(provider) ? '' : apiKey.trim();
       const response = await api.testApiKey(provider, keyToTest, model || undefined);
+      void get().loadCost(); // The test is a small AI request too
       if (!response.success) {
         set({ testingApiKey: false, error: response.message || 'The connection test failed' });
         return false;
@@ -254,7 +255,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
       if (response.success) {
         set({
           totalCost: (response as any).cost || 0.0,
-          costDisplay: (response as any).display || 'Total Cost: $0.000000',
+          costDisplay: (response as any).display || '$0.000000',
         });
       }
     } catch (error) {

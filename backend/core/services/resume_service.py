@@ -40,6 +40,7 @@ class ResumeService:
         self.resume_gen = ResumeGenerator()
         self.env_loader = EnvLoader()
         self.fixture_service = FixtureService()
+        self._job_analysis_cache = {}
         
         self._initialize_provider()
     
@@ -53,7 +54,7 @@ class ResumeService:
                 model=model,
                 api_key=api_key
             )
-            self.ai_workflows = ResumeAIWorkflows(self.litellm_provider)
+            self.ai_workflows = ResumeAIWorkflows(self.litellm_provider, self._job_analysis_cache)
             logger.info(f"LiteLLM Provider initialized with {provider}")
         except Exception as e:
             logger.error(f"LiteLLM Provider initialization failed: {e}")
@@ -96,7 +97,7 @@ class ResumeService:
     def _use_provider(self, provider: LiteLLMProvider, provider_name: str) -> None:
         """Make this the current AI provider and remember it for the next start."""
         self.litellm_provider = provider
-        self.ai_workflows = ResumeAIWorkflows(provider)
+        self.ai_workflows = ResumeAIWorkflows(provider, self._job_analysis_cache)
         self.env_loader.save_env_var("RESUME_HELPER_LAST_PROVIDER", provider_name)
         self.env_loader.save_env_var("RESUME_HELPER_LAST_MODEL", provider.current_model or "")
     
