@@ -18,6 +18,8 @@ from litellm import completion
 from litellm.exceptions import APIError, AuthenticationError, RateLimitError, APIConnectionError
 
 from backend.core.infrastructure.config.env_loader import EnvLoader, resolve_env_file_path
+from backend.core.infrastructure.providers import model_catalog
+from backend.core.infrastructure.providers.local_provider_config import get_base_url, is_local_provider
 
 load_dotenv(resolve_env_file_path())
 
@@ -26,102 +28,6 @@ logger = logging.getLogger(__name__)
 
 # Local servers ignore the key, but LiteLLM needs one
 LOCAL_API_KEY = "sk-no-key-required"
-
-PROVIDER_MODELS = {
-    "openai": {
-        "default": "gpt-5-2025-08-07",
-        "models": [
-            "gpt-5-2025-08-07",
-            "gpt-5.1-2025-11-13",
-            "gpt-5-mini-2025-08-07",
-            "gpt-4o",
-            "gpt-4o-mini",
-            "gpt-4-turbo"
-        ]
-    },
-    "anthropic": {
-        "default": "claude-opus-4-1-20250805",
-        "models": [
-            "claude-opus-4-1-20250805",
-            "claude-3-5-sonnet-20241022",
-            "claude-3-5-haiku-20241022",
-            "claude-sonnet-4-20250514",
-            "claude-opus-4-20250514"
-        ]
-    },
-    "google": {
-        "default": "gemini-2.5-pro",
-        "models": [
-            "gemini-2.5-pro",
-            "gemini-2.5-flash",
-            "gemini-2.0-flash-exp",
-            "gemini-2.0-flash-thinking-exp"
-        ]
-    },
-    "ollama": {
-        "default": "ollama/gpt-oss:latest",
-        "models": [
-            "ollama/gpt-oss:latest",
-            "ollama/deepseek-r1",
-            "ollama/mistral-small",
-            "ollama/qwen2.5:7b",
-            "ollama/llama3.1:8b-instruct",
-            "ollama/mistral", 
-            "ollama/deepseek-r1:1.5b", 
-            "ollama/llama3.2:1b", 
-            "ollama/deepseek-r1:14b", 
-            "ollama/llama3.3:70b", 
-            "ollama/deepseek-r1:32b",            
-            "ollama/deepseek-r1:671b"
-        ],
-        "base_url": "http://localhost:11434"
-    },
-    "llamacpp": {
-        "default": "openai/gpt-oss",
-        "models": [],
-        "base_url": "http://localhost:8080/v1"
-    },
-    "lmstudio": {
-        "default": "openai/gpt-oss",
-        "models": [],
-        "base_url": "http://localhost:1234/v1"
-    },
-    "lemonade": {
-        "default": "openai/gpt-oss",
-        "models": [],
-        "base_url": "http://localhost:8000/api/v1"
-    },
-    "groq": {
-        "default": "groq/gpt-oss-20B",
-        "models": [
-            "groq/gpt-oss-20B",
-            "groq/gpt-oss-120B",
-            "groq/llama-3.3-70b-versatile",
-            "groq/llama-3.1-70b-versatile",
-            "groq/llama-3.1-8b-instant",
-            "groq/gemma2-9b-it"
-        ]
-    },
-    "perplexity": {
-        "default": "sonar-pro",
-        "models": [
-            "sonar-pro",
-            "sonar-reasoning",
-            "llama-3.3-sonar-large-128k-online",
-            "llama-3.3-sonar-small-128k-online",
-            "sonar-deep-research"
-        ]
-    },
-    "xai": {
-        "default": "grok-4",
-        "models": [
-            "grok-4",
-            "grok-3",
-            "grok-2",
-            "grok-2-mini"
-        ]
-    }
-}
 
 class LiteLLMProvider:
     """
@@ -134,33 +40,20 @@ class LiteLLMProvider:
     def __init__(self, provider: str = "openai", model: Optional[str] = None, api_key: Optional[str] = None, base_url: Optional[str] = None):
         """Initialize the LiteLLM Provider."""
         self.provider = provider.lower()
-        self.current_model = model or self._get_default_model(self.provider)
-        self.is_local = self.provider in EnvLoader.LOCAL_PROVIDERS
+        self.current_model = model  # None means the suggested model
+        self.is_local = is_local_provider(self.provider)
         # The key and address go with each request, so providers cannot overwrite each other's
         self.api_key = LOCAL_API_KEY if self.is_local else api_key or self._find_saved_key()
-        self.custom_base_url = base_url or self._find_base_url()
+        self.custom_base_url = base_url or (get_base_url(self.provider) if self.is_local else None)
         
         litellm.drop_params = True
         
-        logger.info(f"LiteLLM Provider initialized with {self.provider} using model {self.current_model}")
-    
-    def _get_default_model(self, provider: str) -> str:
-        """Get the default model for a provider."""
-        provider_config = PROVIDER_MODELS.get(provider)
-        if provider_config:
-            return provider_config["default"]
-        return "gpt-4.1"
+        logger.info(f"LiteLLM Provider initialized with {self.provider} using model {self.current_model or 'default'}")
     
     def _find_saved_key(self) -> Optional[str]:
         """Get the saved API key for the current provider."""
         names = EnvLoader.KEY_NAMES.get(self.provider, ())
         return next((os.environ[name] for name in names if os.getenv(name)), None)
-    
-    def _find_base_url(self) -> Optional[str]:
-        """Get the address of a local provider."""
-        if not self.is_local:
-            return None
-        return os.getenv(f"{self.provider.upper()}_API_BASE") or PROVIDER_MODELS[self.provider]["base_url"]
     
     def get_base_url(self) -> Optional[str]:
         """Get the current base URL."""
@@ -194,7 +87,14 @@ class LiteLLMProvider:
     def _call_litellm_completion(self, messages: List[Dict[str, str]], model: Optional[str] = None, **kwargs) -> Tuple[Optional[Dict], Optional[str]]:
         """Call LiteLLM completion API with error handling."""
         try:
-            model_to_use = model or self.current_model
+            model_to_use = model or self.current_model or model_catalog.default_model(self.provider)
+            if not model_to_use:
+                return None, "No AI model is available. Please choose a model first."
+            model_to_use = model_catalog.full_name(self.provider, model_to_use)
+            
+            limit = model_catalog.max_output_tokens(self.provider, model_to_use)
+            if limit and kwargs.get("max_tokens", 0) > limit:
+                kwargs["max_tokens"] = limit
             
             if self.api_key:
                 kwargs["api_key"] = self.api_key
@@ -386,8 +286,7 @@ class LiteLLMProvider:
     
     def get_available_models(self) -> List[str]:
         """Get available models for the current provider."""
-        provider_config = PROVIDER_MODELS.get(self.provider)
-        return provider_config["models"] if provider_config else [self.current_model]
+        return model_catalog.list_models(self.provider)
     
     def set_model(self, model_name: str) -> str:
         """Set the model to use."""

@@ -145,34 +145,6 @@ class FileTypes:
     }
 
 
-class AIConstants:
-    """Constants for AI operations and workflows."""
-    
-    DEFAULT_MODELS = {
-        'openai': 'gpt-4.1',
-        'anthropic': 'claude-opus-4-1-20250805',
-        'google': 'gemini-2.5-pro',
-        'groq': 'gpt-oss-20B',
-        'ollama': 'llama3.1',
-        'perplexity': 'sonar-pro',
-        'xai': 'grok-4'
-    }
-    
-    TOKEN_LIMITS = {
-        'gpt-4o': 128000,
-        'claude-3-5-sonnet-20241022': 200000,
-        'gemini-1.5-pro': 1000000,
-        'llama-3.1-70b-versatile': 131072
-    }
-    
-    OPERATION_TIMEOUTS = {
-        'job_analysis': 30,
-        'resume_tailoring': 45,
-        'cover_letter_generation': 30,
-        'improvement_suggestions': 25
-    }
-
-
 class ValidationRules:
     """Validation rules for data integrity."""
     

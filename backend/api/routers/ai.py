@@ -4,7 +4,6 @@ AI workflow router - job analysis, resume tailoring, cover letters, etc.
 
 import json
 import logging
-import requests
 from typing import Dict, Any, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
@@ -20,7 +19,8 @@ from backend.api.models import (
     TestAPIKeyRequest
 )
 from backend.core.services import ResumeService as ResumeHelper
-from backend.core.infrastructure.providers.litellm_provider import PROVIDER_MODELS
+from backend.core.infrastructure.config.env_loader import EnvLoader
+from backend.core.infrastructure.providers import model_catalog
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
 
@@ -177,19 +177,7 @@ async def test_api_key(
 ) -> Dict[str, Any]:
     """Test and save API key for AI provider."""
     try:
-        provider_mapping = {
-            "OpenAI": "openai",
-            "Anthropic (Claude)": "anthropic",
-            "Google (Gemini)": "google",
-            "Ollama (Local)": "ollama",
-            "llama.cpp": "llamacpp",
-            "LM Studio": "lmstudio",
-            "Lemonade": "lemonade",
-            "Groq (High-Speed)": "groq",
-            "Perplexity (Search)": "perplexity",
-            "xAI (Grok)": "xai"
-        }
-        mapped_provider = provider_mapping.get(request.provider, request.provider.lower())
+        mapped_provider = EnvLoader.PROVIDER_MAPPING.get(request.provider, request.provider.lower())
         
         api_key_to_use = request.api_key
         if mapped_provider in ["ollama", "llamacpp", "lmstudio", "lemonade"]:
@@ -266,83 +254,23 @@ async def test_api_key(
 @router.get("/providers")
 async def get_providers() -> Dict[str, Any]:
     """Get available AI providers."""
-    providers = [
-        "OpenAI",
-        "Anthropic (Claude)",
-        "Google (Gemini)",
-        "Ollama (Local)",
-        "llama.cpp",
-        "LM Studio",
-        "Lemonade",
-        "Groq (High-Speed)",
-        "Perplexity (Search)",
-        "xAI (Grok)"
-    ]
-    return {"success": True, "providers": providers}
+    return {"success": True, "providers": list(EnvLoader.PROVIDER_MAPPING)}
 
 
 @router.get("/models")
-async def get_models(provider: str) -> Dict[str, Any]:
+def get_models(provider: str) -> Dict[str, Any]:
     """Get available models for a provider."""
-    provider_mapping = {
-        "OpenAI": "openai",
-        "Anthropic (Claude)": "anthropic",
-        "Google (Gemini)": "google",
-        "Ollama (Local)": "ollama",
-        "llama.cpp": "llamacpp",
-        "LM Studio": "lmstudio",
-        "Lemonade": "lemonade",
-        "Groq (High-Speed)": "groq",
-        "Perplexity (Search)": "perplexity",
-        "xAI (Grok)": "xai"
-    }
-    mapped_provider = provider_mapping.get(provider, provider.lower())
-    
-    if mapped_provider in ["ollama", "llamacpp", "lmstudio", "lemonade"]:
-        try:
-            provider_urls = {
-                "ollama": "http://localhost:11434/api/tags",
-                "llamacpp": "http://localhost:8080/v1/models",
-                "lmstudio": "http://localhost:1234/v1/models",
-                "lemonade": "http://localhost:8000/api/v1/models"
-            }
-            
-            url = provider_urls.get(mapped_provider)
-            if url:
-                logger.info(f"Fetching models from {mapped_provider} at {url}")
-                response = requests.get(url, timeout=5)
-                
-                if response.status_code == 200:
-                    data = response.json()
-                    
-                    models = []
-                    if mapped_provider == "ollama":
-                        models = [f"ollama/{m['name']}" for m in data.get('models', [])]
-                    else:
-                        all_models = data.get('data', [])
-                        for m in all_models:
-                            model_id = m.get('id', '')
-                            if 'embed' not in model_id.lower() and 'whisper' not in model_id.lower():
-                                models.append(f"openai/{model_id}")
-                    
-                    if models:
-                        default = models[0]
-                        return {
-                            "success": True,
-                            "models": models,
-                            "default": default
-                        }
-        except Exception as e:
-            logger.warning(f"Could not fetch models from {mapped_provider}: {e}")
-    
-    provider_config = PROVIDER_MODELS.get(mapped_provider, {})
-    models = provider_config.get("models", [])
-    default = provider_config.get("default", models[0] if models else None)
+    mapped_provider = EnvLoader.PROVIDER_MAPPING.get(provider, provider.lower())
+    try:
+        models = model_catalog.list_models(mapped_provider)
+    except Exception as e:
+        logger.warning(f"Could not fetch models from {mapped_provider}: {type(e).__name__}")
+        models = []
     
     return {
         "success": True,
         "models": models,
-        "default": default
+        "default": model_catalog.default_model(mapped_provider, models)
     }
 
 
