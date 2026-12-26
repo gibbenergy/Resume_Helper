@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 
 from backend.api.dependencies import get_resume_helper
 from backend.api.models import GeneratePDFRequest, GenerateDOCXRequest, ResumeData
+from backend.core.infrastructure.repositories.application_files import get_job_description_files
 from backend.core.services import ResumeService as ResumeHelper
 from backend.core.workflows.application_workflows import ApplicationWorkflows
 
@@ -789,14 +790,10 @@ async def get_job_description_pdf(
         company_name = app.get("company", "company")
         job_position = app.get("position", "")
         
-        # Store PDFs in a dedicated directory
-        project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        pdfs_dir = os.path.join(project_root, "data", "job_description_pdfs")
-        os.makedirs(pdfs_dir, exist_ok=True)
-        
-        # Use app_id as filename - one PDF per application (overwrites on description change)
-        filename = f"{app_id}_job_description.pdf"
-        pdf_path = os.path.join(pdfs_dir, filename)
+        # One PDF per application (overwrites on description change)
+        pdf_path, hash_file = get_job_description_files(app_id)
+        os.makedirs(os.path.dirname(pdf_path), exist_ok=True)
+        filename = os.path.basename(pdf_path)
         
         # Create hash of current description
         desc_hash = hashlib.md5(description.encode()).hexdigest()[:8]
@@ -804,7 +801,6 @@ async def get_job_description_pdf(
         # Check if PDF exists and if description has changed
         # We'll regenerate if PDF doesn't exist or if description hash doesn't match
         needs_regeneration = True
-        hash_file = os.path.join(pdfs_dir, f"{app_id}_hash.txt")
         
         if os.path.exists(pdf_path) and os.path.exists(hash_file):
             try:
