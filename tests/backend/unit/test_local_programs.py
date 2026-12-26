@@ -1,4 +1,4 @@
-"""Ollama and LM Studio download models for the app. The stand-in answers like the real programs do."""
+"""Ollama, LM Studio and Lemonade download models for the app. The stand-in answers like the real programs do."""
 import http.server
 import json
 import threading
@@ -11,23 +11,25 @@ import requests
 
 from backend.core.infrastructure.providers import litellm_provider, model_downloads
 from backend.core.infrastructure.providers.litellm_provider import LiteLLMProvider
-from backend.core.infrastructure.providers.local_programs import LOCAL_PROGRAMS, LMStudio, Ollama
+from backend.core.infrastructure.providers.local_programs import LOCAL_PROGRAMS, LMStudio, Lemonade, Ollama
 from backend.core.infrastructure.providers.model_downloads import GB
 from backend.core.workflows.resume_workflows import ResumeAIWorkflows
 
-NAMES = {"ollama": "Ollama (Local)", "lmstudio": "LM Studio"}
+NAMES = {"ollama": "Ollama (Local)", "lmstudio": "LM Studio", "lemonade": "Lemonade"}
 # The name in our list, the id in the model box, and the size
 SMALL = {"ollama": ("ggml-org/Small-7B-GGUF:Q4_K_M", "ollama/hf.co/ggml-org/Small-7B-GGUF:Q4_K_M", 3 * GB),
-         "lmstudio": ("lmstudio-community/Small-7B-GGUF:Q4_K_M", "openai/small-7b", 4 * GB)}
+         "lmstudio": ("lmstudio-community/Small-7B-GGUF:Q4_K_M", "openai/small-7b", 4 * GB),
+         "lemonade": ("Small-7B-GGUF", "openai/Small-7B-GGUF", 3 * 2**30)}
 TOO_LONG = "request (10028 tokens) exceeds the available context size (8192 tokens), try increasing it"
 
 
 class Programs:
-    """The programs in one stand-in, because their addresses do not overlap."""
+    """All three programs in one stand-in, because their addresses do not overlap."""
 
     def __init__(self):
         self.mode, self.asked, self.ready, self.lists = "works", [], [], 0
-        self.stopped = threading.Event()
+        self.unfinished, self.stopped = [], threading.Event()
+        self.catalog = [self.model("Small-7B-GGUF", 3)]
         programs = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -51,6 +53,10 @@ class Programs:
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.address = f"http://127.0.0.1:{self.server.server_port}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    @staticmethod
+    def model(name, size, labels=("chat",), **changes):
+        return {"id": name, "size": size, "labels": list(labels), "suggested": True, "recipe": "llamacpp", **changes}
 
     def stream(self, request, start, events):
         """Send the events. If the test wants to cancel, go on until the app closes the connection."""
@@ -98,13 +104,35 @@ class Programs:
         request.reply({"models": [{"key": key, "quantization": {"name": "Q4_K_M"}} for key in ready]}
                       if "/api/v1/" in request.path else {"data": [{"id": key} for key in ready]})
 
+    def answer_lemonade(self, request, body):
+        if "/models" in request.path:
+            everything = "show_all=true" in request.path
+            return request.reply({"data": [model for model in self.catalog if everything or model["id"] in self.ready]})
+        if request.path.endswith("/delete"):
+            name = body["model_name"]
+            if name not in self.ready + self.unfinished:
+                return request.reply({"error": f"Model not found: {name}"}, 422)
+            self.ready, self.unfinished = [], []
+            return request.reply({"status": "success"})
+        self.unfinished = [body["model_name"]]
+        events = [{"file": "a.gguf", "bytes_downloaded": 0, "total_download_size": 10},
+                  {"file": "a.gguf", "bytes_downloaded": 4, "total_download_size": 10},
+                  {"file": "b.gguf", "bytes_downloaded": 1, "total_download_size": 10}]
+        if self.mode == "fails":
+            events.append({"code": "download_failed", "error": "Not enough disk space"})
+        if self.mode == "works":
+            self.ready, self.unfinished = self.unfinished, []
+            events.append({"file": "", "bytes_downloaded": 0, "total_download_size": 0})
+        self.stream(request, b"event: progress\ndata: ", events)
+
+
 @pytest.fixture
 def programs(monkeypatch):
-    """The programs are running, on a computer with 16 GB of memory and nothing downloaded yet."""
+    """The three programs are running, on a computer with 16 GB of memory and nothing downloaded yet."""
     programs = Programs()
-    for name, make in (("ollama", Ollama), ("lmstudio", LMStudio)):
+    for name, make in (("ollama", Ollama), ("lmstudio", LMStudio), ("lemonade", Lemonade)):
         monkeypatch.setitem(LOCAL_PROGRAMS, name, make())
-        path = {"ollama": "", "lmstudio": "/v1"}[name]
+        path = {"ollama": "", "lmstudio": "/v1", "lemonade": "/api/v1"}[name]
         monkeypatch.setenv(f"{name.upper()}_API_BASE", f"{programs.address}/{name}{path}")
     monkeypatch.setattr(model_downloads.psutil, "virtual_memory", lambda: SimpleNamespace(total=16 * GB))
     yield programs
@@ -176,7 +204,7 @@ class TestEveryProgram:
     def test_reason_of_a_failed_download_is_shown(self, client, programs, key):
         programs.mode = "fails"
         state = finish(client, key)
-        reason = {"ollama": "sharded GGUF", "lmstudio": "Model not found"}[key]
+        reason = {"ollama": "sharded GGUF", "lmstudio": "Model not found", "lemonade": "Not enough disk space"}[key]
         assert state["step"] == "failed" and reason in state["error"]
         assert not any(model["downloaded"] for model in models(client, key)["models"])
 
@@ -193,7 +221,7 @@ class TestEveryProgram:
         assert not [path for method, path, _ in programs.asked if method == "POST"]
 
 
-@pytest.mark.parametrize("key", ["ollama"])
+@pytest.mark.parametrize("key", ["ollama", "lemonade"])
 class TestCancelAndDelete:
     def test_cancel_stops_the_download(self, client, programs, key):
         programs.mode = "waits"
@@ -202,7 +230,7 @@ class TestCancelAndDelete:
         client.delete("/api/local-ai/download", params={"provider": NAMES[key]})
         assert wait_for(client, key, lambda state: state["step"] != "model")["step"] == "cancelled"
         assert programs.stopped.wait(5)
-        assert programs.ready == []
+        assert programs.unfinished == [] and programs.ready == []
 
     def test_download_that_just_ends_is_not_ready(self, client, programs, key):
         programs.mode = "ends"
@@ -229,6 +257,29 @@ class TestDifferences:
         """Ollama refuses these: "does not yet support pulling sharded GGUF"."""
         assert [model["name"] for model in models(client, "ollama")["models"]] == [SMALL["ollama"][0]]
         assert len(models(client, "lmstudio")["models"]) == 2
+
+    def test_lemonade_list(self, client, programs, web):
+        """Popular ones first, then the biggest. The screen shows them by size."""
+        make = programs.model
+        programs.catalog = [
+            make("Small-7B-GGUF", 3), make("Medium-GGUF", 5), make("Popular-GGUF", 2, ["chat", "hot"]),
+            make("Popular-MTP-GGUF", 2, ["chat", "hot"]), make("Only-MTP-GGUF", 4), make("Too-Big-GGUF", 12), make("Tiny-GGUF", 0.5),
+            make("Programmer-GGUF", 3, ["chat", "coding"]), make("Pictures", 3, ["image"]), make("Old-GGUF", 3, suggested=False),
+            make("Everything", 3, recipe="collection.omni"), make("Elsewhere-GGUF", 3, registry_source="modelscope"),
+            make("No-Size-GGUF", None), make("No-Labels-GGUF", 3, labels=())]
+        found = [model["name"] for model in LOCAL_PROGRAMS["lemonade"].available_models()]
+        assert found == ["Popular-GGUF", "Medium-GGUF", "Only-MTP-GGUF", "Small-7B-GGUF"]
+        assert web.asked == []
+
+    def test_two_programs_can_download_at_the_same_time(self, client, programs):
+        programs.mode = "waits"
+        start(client, "ollama")
+        start(client, "lemonade")
+        again = client.post("/api/local-ai/download", json={"provider": NAMES["ollama"], "name": SMALL["ollama"][0]})
+        assert again.json()["detail"] == "Another download is still running."
+        for key in ("ollama", "lemonade"):
+            client.delete("/api/local-ai/download", params={"provider": NAMES[key]})
+            assert wait_for(client, key, lambda state: state["step"] != "model")["step"] == "cancelled"
 
     @pytest.mark.parametrize("provider", ["OpenAI", "nonsense"])
     def test_other_providers_have_no_downloads(self, client, provider):
@@ -281,6 +332,11 @@ class TestRequests:
         sent, _ = ask("lmstudio")
         assert sent["extra_body"] == {"reasoning_effort": "none"}
         assert sent["response_format"]["type"] == "json_schema"  # LM Studio refuses "json_object"
+
+    def test_lemonade(self, ask):
+        sent, result = ask("lemonade", b'{"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]}')
+        assert result["success"]
+        assert (sent["enable_thinking"], sent["response_format"]) == (False, {"type": "json_object"})
 
     def test_hosted_ai_gets_none_of_this(self, ask):
         sent, _ = ask("openai")

@@ -36,6 +36,7 @@ LOCAL_API_KEY = "sk-no-key-required"
 LOCAL_OPTIONS = {
     "ollama": {"think": False, "num_ctx": CONTEXT_SIZE},
     "lmstudio": {"extra_body": {"reasoning_effort": "none"}},
+    "lemonade": {"enable_thinking": False},
 }
 
 # LM Studio refuses the usual "json_object", but accepts a description of any JSON object
@@ -105,8 +106,6 @@ class LiteLLMProvider:
                 logger.info(f"{self.provider} detected - adding JSON instruction to prompt")
                 if self.provider == "lmstudio":
                     kwargs["response_format"] = ANY_JSON_OBJECT
-                elif self.provider == "lemonade":
-                    kwargs.pop("response_format")
                 if messages and len(messages) > 0:
                     last_msg = messages[-1]["content"]
                     if "JSON" in last_msg or "json" in last_msg:

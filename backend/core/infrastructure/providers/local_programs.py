@@ -1,5 +1,5 @@
 """
-Ollama and LM Studio: local AI programs that the user installs and starts.
+Ollama, LM Studio and Lemonade: local AI programs that the user installs and starts.
 
 This app asks them to download, list and delete models. They only get the name of a model
 here, and nothing from your resume.
@@ -15,7 +15,7 @@ import requests
 from backend.core.infrastructure.providers.local_ai import local_ai
 from backend.core.infrastructure.providers.local_provider_config import get_base_url
 from backend.core.infrastructure.providers.model_downloads import (
-    Cancelled, LocalAIError, ModelDownloads)
+    NOT_FOR_RESUMES, Cancelled, LocalAIError, ModelDownloads, fits)
 
 # A program can be silent for a while when it checks a big file after the download
 SILENCE_LIMIT = 600
@@ -129,6 +129,46 @@ class LMStudio(LocalProgram):
             time.sleep(1)
 
 
+class Lemonade(LocalProgram):
+    program = "Lemonade"
+    provider = "lemonade"
+    website = "lemonade-server.ai"
+
+    def _find_models(self) -> List[Dict[str, Any]]:
+        """Lemonade has its own list: the popular models first, then the biggest, which usually write better."""
+        found = {model["id"]: model for model in self._ask("GET", "/models?show_all=true").json()["data"]}
+        models = []
+        for name, model in found.items():
+            labels = model.get("labels") or []
+            size = int((model.get("size") or 0) * 2**30)
+            is_chat = "chat" in labels and "coding" not in labels and not NOT_FOR_RESUMES.search(name)
+            is_group = model.get("recipe", "").startswith("collection")  # Several models that work together
+            is_copy = "-MTP" in name and name.replace("-MTP", "") in found
+            is_elsewhere = model.get("registry_source", "huggingface") != "huggingface"  # The screen promises this
+            if model.get("suggested") and is_chat and not (is_group or is_copy or is_elsewhere) and fits(size):
+                models.append(("hot" not in labels, -size, name))
+        return [{"name": name, "size": -size} for _, size, name in sorted(models)]
+
+    def downloaded(self) -> Dict[str, str]:
+        return {model["id"]: model["id"] for model in self._ask("GET", "/models").json()["data"]}
+
+    def delete_model(self, name: str) -> None:
+        self._ask("POST", "/delete", json={"model_name": name})
+
+    def _download_model(self, name: str) -> None:
+        files: Dict[str, int] = {}
+        try:
+            for event in self._events("/pull", {"model_name": name, "stream": True}, start=b"data:"):
+                if event.get("file"):  # The last message has no file
+                    files[event["file"]] = event["bytes_downloaded"]
+                    self._download.update(done=sum(files.values()), total=event["total_download_size"])
+        except Cancelled:
+            self.delete_model(name)  # Lemonade keeps the unfinished file otherwise
+            raise
+        if name not in self.downloaded():
+            raise LocalAIError("The download stopped. Please try again.")
+
+
 def _reason(answer: Any) -> str:
     """Find the explanation in an error answer, and keep it short."""
     if isinstance(answer, str):
@@ -143,4 +183,4 @@ def _reason(answer: Any) -> str:
 
 # One for each local AI, so a download goes on while you look at another one
 LOCAL_PROGRAMS: Dict[str, ModelDownloads] = {
-    "llamacpp": local_ai, "ollama": Ollama(), "lmstudio": LMStudio()}
+    "llamacpp": local_ai, "ollama": Ollama(), "lmstudio": LMStudio(), "lemonade": Lemonade()}

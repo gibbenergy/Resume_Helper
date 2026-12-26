@@ -204,6 +204,7 @@ With every local AI below, you can download a model in Resume Helper: open the A
 | llama.cpp | Resume Helper (Windows) | In Resume Helper | In Resume Helper |
 | Ollama | You | In Resume Helper | In Resume Helper |
 | LM Studio | You | In LM Studio | In LM Studio |
+| Lemonade | You | In Resume Helper | In Resume Helper |
 
 ### Ollama (Recommended for Beginners)
 
@@ -246,7 +247,7 @@ Lemonade is an LLM server optimized for AMD GPUs with advanced features.
 
 1. Download from: https://lemonade-server.ai/
 2. Install and start Lemonade. It uses `http://localhost:13305`
-3. In Resume Helper: Select **Lemonade**
+3. In Resume Helper: Select **Lemonade** and download a model
 
 **Features:**
 - AMD GPU optimization (ROCm)

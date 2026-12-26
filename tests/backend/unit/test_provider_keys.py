@@ -58,7 +58,7 @@ def test_lemonade_request_does_not_contain_a_key(sent, monkeypatch):
     monkeypatch.setattr("requests.post", lambda url, json, timeout: posted.update(url=url, json=json) or Reply())
     assert LiteLLMProvider("lemonade", "openai/some-model").prompt_function(HELLO)["success"]
     assert posted == {"url": "http://localhost:13305/api/v1/chat/completions",
-                      "json": {"model": "some-model", "messages": HELLO}}
+                      "json": {"model": "some-model", "messages": HELLO, "enable_thinking": False}}
 
 
 @pytest.mark.parametrize("name", ["GOOGLE_API_KEY", "GEMINI_API_KEY"])
