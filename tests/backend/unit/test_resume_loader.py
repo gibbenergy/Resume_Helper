@@ -169,3 +169,33 @@ class TestAchievementsParsing:
             assert experience_table[0][6] == ''
         finally:
             os.unlink(path)
+
+    @pytest.mark.parametrize("achievements", [
+        "- Cut costs by 10%\n- Led a team of 5",
+        "• Cut costs by 10%\n\n* Led a team of 5",
+        "Cut costs by 10%\nLed a team of 5",
+        ["Cut costs by 10%", None, "Led a team of 5"],
+    ])
+    def test_achievements_saved_as_text_are_kept(self, achievements):
+        """Tailored resumes store achievements as text, not as a list."""
+        rows = _load_jobs([{"company": "Acme", "achievements": achievements}])
+        assert rows[0][6] == "- Cut costs by 10%\n- Led a team of 5"
+
+    def test_numbers_and_dashes_inside_an_achievement_are_kept(self):
+        rows = _load_jobs([{"company": "Acme", "achievements": "-5% scrap rate\n- On-time delivery - 99%"}])
+        assert rows[0][6] == "- -5% scrap rate\n- On-time delivery - 99%"
+
+    @pytest.mark.parametrize("blank", [None, {}, "not a job"])
+    def test_blank_entry_does_not_shift_achievements(self, blank):
+        """Each job keeps its own achievements when an empty entry comes first."""
+        rows = _load_jobs([
+            blank,
+            {"company": "Acme", "achievements": ["Built the plant"]},
+            {"company": "Beta", "achievements": ["Ran the plant"]},
+        ])
+        assert [(row[0], row[6]) for row in rows] == [("Acme", "- Built the plant"), ("Beta", "- Ran the plant")]
+
+
+def _load_jobs(jobs):
+    form_values = ResumeLoader._convert_to_form_format({"personal_info": {"full_name": "Test"}, "experience": jobs})
+    return form_values[UIConstants.WORK_TABLE_INDEX]
