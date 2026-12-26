@@ -39,6 +39,19 @@ export const api = {
     });
   },
 
+  // Get the chosen provider and model, and whether a key is saved
+  async getAISettings() {
+    return fetchAPI('/api/ai/settings');
+  },
+
+  // Switch to a provider and model, and remember them
+  async saveAISettings(provider: string, model: string | null) {
+    return fetchAPI('/api/ai/settings', {
+      method: 'POST',
+      body: JSON.stringify({ provider, model }),
+    });
+  },
+
   // Get available providers
   async getProviders() {
     return fetchAPI('/api/ai/providers');

@@ -80,9 +80,9 @@ class EnvLoader:
         """
         env_vars = self.load_env_vars()
         
-        ui_provider = env_vars.get("RESUME_HELPER_LAST_PROVIDER", "OpenAI")
-        saved_provider = self.PROVIDER_MAPPING.get(ui_provider, "openai")
-        saved_model = env_vars.get("RESUME_HELPER_LAST_MODEL")
+        ui_provider = env_vars.get("RESUME_HELPER_LAST_PROVIDER")
+        saved_provider = self.PROVIDER_MAPPING.get(ui_provider, "ollama")
+        saved_model = env_vars.get("RESUME_HELPER_LAST_MODEL") or None
         
         if saved_provider in self.LOCAL_PROVIDERS:
             saved_api_key = "sk-no-key-required"

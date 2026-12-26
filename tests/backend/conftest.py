@@ -16,6 +16,9 @@ _TEST_DATA_DIR = tempfile.mkdtemp(prefix="resume_helper_tests_")
 _TEST_ENV_FILE = os.path.join(_TEST_DATA_DIR, "test.env")
 _TEST_DB_FILE = os.path.join(_TEST_DATA_DIR, "test_applications.db")
 _TEST_TEMP_DIR = os.path.join(_TEST_DATA_DIR, "temp")
+# A hosted provider, because the default is a local AI that may be running on this computer
+with open(_TEST_ENV_FILE, "w", encoding="utf-8") as _f:
+    _f.write("RESUME_HELPER_LAST_PROVIDER=OpenAI\nRESUME_HELPER_LAST_MODEL=openai/test-model\n")
 os.environ["RESUME_HELPER_ENV_FILE"] = _TEST_ENV_FILE
 os.environ["RESUME_HELPER_DB_PATH"] = _TEST_DB_FILE
 os.environ["RESUME_HELPER_TEMP_DIR"] = _TEST_TEMP_DIR

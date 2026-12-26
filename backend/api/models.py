@@ -129,6 +129,11 @@ class TestAPIKeyRequest(BaseModel):
     model: Optional[str] = None
 
 
+class AISettingsRequest(BaseModel):
+    provider: str
+    model: Optional[str] = None
+
+
 class GeneratePDFRequest(BaseModel):
     resume_data: ResumeData
     pdf_type: str = Field(..., description="Type: 'resume' or 'cover_letter'")

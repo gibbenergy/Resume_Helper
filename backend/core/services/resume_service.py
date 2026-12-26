@@ -18,6 +18,7 @@ from typing import Optional, Dict, Any, List, Tuple
 
 from backend.core.infrastructure.config.env_loader import EnvLoader
 from backend.core.infrastructure.providers.litellm_provider import LiteLLMProvider
+from backend.core.infrastructure.providers.model_catalog import full_name
 from backend.core.infrastructure.generators.resume_generator import ResumeGenerator
 from backend.core.infrastructure.frameworks.response_types import StandardResponse
 from backend.core.workflows.resume_workflows import ResumeAIWorkflows
@@ -104,6 +105,20 @@ class ResumeService:
                 self.env_loader.save_env_var(EnvLoader.KEY_NAMES[provider][0], api_key)
             self._use_provider(candidate, provider_name)
         return success, message
+    
+    def choose_provider(self, provider_name: str, model: Optional[str]) -> None:
+        """Switch to an AI provider with its saved key, without testing it."""
+        self._use_provider(LiteLLMProvider(EnvLoader.PROVIDER_MAPPING[provider_name], model), provider_name)
+    
+    def get_ai_settings(self) -> Dict[str, Any]:
+        """Return the current AI choice. The key itself is never included."""
+        current = self.litellm_provider
+        names = {provider: name for name, provider in EnvLoader.PROVIDER_MAPPING.items()}
+        return {
+            "provider": names[current.provider],
+            "model": full_name(current.provider, current.current_model) if current.current_model else None,
+            "has_key": bool(current.api_key)
+        }
     
     def _use_provider(self, provider: LiteLLMProvider, provider_name: str) -> None:
         """Make this the current AI provider and remember it for the next start."""

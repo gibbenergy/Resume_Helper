@@ -98,3 +98,39 @@ class TestKeyCheck:
     def test_unknown_provider_is_refused(self, client, service):
         reply = client.post("/api/ai/test-api-key", json={"provider": "Nobody", "api_key": GOOD})
         assert reply.status_code == 400
+
+
+class TestRememberedChoice:
+    def choose(self, client, provider, model=None):
+        return client.post("/api/ai/settings", json={"provider": provider, "model": model}).json()
+
+    def test_choice_is_kept_and_the_key_is_never_shown(self, client, service, test_key):
+        test_key(api_key=GOOD)
+        assert self.choose(client, "Ollama (Local)", "ollama/sample")["has_key"]
+        chosen = self.choose(client, "OpenAI", "openai/other")
+        assert chosen == {"success": True, "provider": "OpenAI", "model": "openai/other", "has_key": True}
+
+        reply = client.get("/api/ai/settings")
+        assert reply.json() == chosen
+        assert GOOD not in reply.text
+        assert service.env_loader.get_saved_provider_config() == ("openai", "openai/other", GOOD)
+
+    def test_requests_use_the_new_choice_at_once(self, client, service, test_key):
+        test_key(api_key=GOOD)
+        self.choose(client, "LM Studio", "openai/local")
+        assert service.ai_workflows.llm_provider.provider == "lmstudio"
+
+    def test_choosing_does_not_contact_the_provider(self, client, service):
+        assert self.choose(client, "OpenAI", "openai/sample")["has_key"] is False
+        assert service.calls == []
+
+    def test_model_of_the_previous_provider_is_forgotten(self, client, service):
+        self.choose(client, "Ollama (Local)", "ollama/sample")
+        assert self.choose(client, "LM Studio")["model"] is None
+        assert service.env_loader.get_saved_provider_config()[:2] == ("lmstudio", None)
+
+    def test_first_start_uses_the_local_ai(self, service):
+        assert service.env_loader.get_saved_provider_config()[0] == "ollama"
+
+    def test_unknown_provider_is_refused(self, client, service):
+        assert client.post("/api/ai/settings", json={"provider": "Nobody"}).status_code == 400

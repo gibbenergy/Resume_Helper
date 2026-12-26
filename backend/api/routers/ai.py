@@ -16,7 +16,8 @@ from backend.api.models import (
     TailorResumeRequest,
     CoverLetterRequest,
     ImprovementSuggestionsRequest,
-    TestAPIKeyRequest
+    TestAPIKeyRequest,
+    AISettingsRequest
 )
 from backend.core.services import ResumeService as ResumeHelper
 from backend.core.infrastructure.config.env_loader import EnvLoader
@@ -187,6 +188,25 @@ def test_api_key(
         "message": message,
         "provider": EnvLoader.PROVIDER_MAPPING[request.provider]
     }
+
+
+@router.get("/settings")
+def get_settings(resume_helper: ResumeHelper = Depends(get_resume_helper)) -> Dict[str, Any]:
+    """Get the chosen AI provider and model, and whether a key is saved."""
+    return {"success": True, **resume_helper.get_ai_settings()}
+
+
+@router.post("/settings")
+def save_settings(
+    request: AISettingsRequest,
+    resume_helper: ResumeHelper = Depends(get_resume_helper)
+) -> Dict[str, Any]:
+    """Switch to an AI provider and model, and remember them for the next start."""
+    if request.provider not in EnvLoader.PROVIDER_MAPPING:
+        raise HTTPException(status_code=400, detail="Unknown AI provider")
+    
+    resume_helper.choose_provider(request.provider, request.model or None)
+    return {"success": True, **resume_helper.get_ai_settings()}
 
 
 @router.get("/providers")
