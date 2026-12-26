@@ -30,7 +30,7 @@ export function CertificationsForm() {
   const { resumeData, addCertification, removeCertification, clearCertifications, updateCertification, moveCertificationUp, moveCertificationDown } = useResumeStore();
   const { toast } = useToast();
   const [showClearDialog, setShowClearDialog] = useState(false);
-  const { register, submit, save, edit, close, editing } = useEntryForm<CertificationEntry>(EMPTY, (data, editing) => {
+  const { register, submit, save, edit, close, editing } = useEntryForm<CertificationEntry>('certifications', EMPTY, (data, editing) => {
     const index = editing ? resumeData.certifications.indexOf(editing) : -1;
     if (index >= 0) {
       updateCertification(index, data);

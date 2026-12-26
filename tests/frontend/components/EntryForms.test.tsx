@@ -78,6 +78,33 @@ describe.each([
     expect(field(first).value).toBe('');
   });
 
+  it('keeps unfinished text when another tab is opened', async () => {
+    const { unmount } = render(<Form />);
+    type(entry);
+    unmount();
+    const again = render(<Form />);
+    expect(field(first).value).toBe(Object.values(entry)[0]);
+    await save();
+    expect(saved(key)).toEqual([expect.objectContaining(entry)]);
+
+    await icon('pencil');
+    type({ [first]: 'Changed' });
+    again.unmount();
+    render(<Form />);
+    expect(field(first).value).toBe('Changed');
+    await save();
+    expect(saved(key)).toEqual([expect.objectContaining({ ...entry, [first]: 'Changed' })]);
+  });
+
+  it('forgets unfinished text when another resume is loaded', () => {
+    const { unmount } = render(<Form />);
+    type(entry);
+    unmount();
+    act(() => useResumeStore.getState().setResumeData(useResumeStore.getState().resumeData));
+    render(<Form />);
+    expect(field(first).value).toBe('');
+  });
+
   it('adds nothing when the form is empty', async () => {
     render(<Form />);
     await save();
@@ -96,6 +123,17 @@ describe.each([
 
 describe('Others', () => {
   const others = () => useResumeStore.getState().resumeData.others;
+
+  it('an entry stays in its section when another tab was opened while editing it', async () => {
+    act(() => useResumeStore.getState().updateOthers({ Languages: [{ title: 'French' }] }));
+    const { unmount } = render(<OthersForm />);
+    await icon('pencil');
+    type({ title: 'German' });
+    unmount();
+    render(<OthersForm />);
+    await save();
+    expect(others()).toEqual({ Languages: [expect.objectContaining({ title: 'German' })] });
+  });
 
   it('"Clear" removes everything', async () => {
     act(() => useResumeStore.getState().updateOthers({ Languages: [{ title: 'French' }] }));

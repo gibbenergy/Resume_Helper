@@ -28,7 +28,7 @@ export function SkillsForm() {
   const { resumeData, addSkill, removeSkill, clearSkills, updateSkill, moveSkillUp, moveSkillDown } = useResumeStore();
   const { toast } = useToast();
   const [showClearDialog, setShowClearDialog] = useState(false);
-  const { register, submit, save, edit, close, editing } = useEntryForm<SkillEntry>(EMPTY, (data, editing) => {
+  const { register, submit, save, edit, close, editing } = useEntryForm<SkillEntry>('skills', EMPTY, (data, editing) => {
     const index = editing ? resumeData.skills.indexOf(editing) : -1;
     if (index >= 0) {
       updateSkill(index, data);

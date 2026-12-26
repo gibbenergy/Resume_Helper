@@ -33,7 +33,7 @@ export function EducationForm() {
   const { resumeData, addEducation, removeEducation, clearEducation, updateEducation, moveEducationUp, moveEducationDown } = useResumeStore();
   const { toast } = useToast();
   const [showClearDialog, setShowClearDialog] = useState(false);
-  const { register, submit, save, edit, close, editing } = useEntryForm<EducationEntry>(EMPTY, (data, editing) => {
+  const { register, submit, save, edit, close, editing } = useEntryForm<EducationEntry>('education', EMPTY, (data, editing) => {
     const index = editing ? resumeData.education.indexOf(editing) : -1;
     if (index >= 0) {
       updateEducation(index, data);

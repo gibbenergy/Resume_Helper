@@ -22,7 +22,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/use-toast';
-import { useEntryForm } from '@/lib/useEntryForm';
+import { useEntryForm, useKeptState } from '@/lib/useEntryForm';
 import { Pagination } from '@/components/ui/pagination';
 import { Layers, RotateCcw, Trash2, Plus, Pencil, Save, ChevronUp, ChevronDown } from 'lucide-react';
 
@@ -62,9 +62,9 @@ const EMPTY: OtherItem = {
 export function OthersForm() {
   const { resumeData, updateOthers, moveOthersItemUp, moveOthersItemDown } = useResumeStore();
   const { toast } = useToast();
-  const [selectedSection, setSelectedSection] = useState<string>(COMMON_SECTIONS[0]);
-  const [customSectionName, setCustomSectionName] = useState('');
-  const [showCustomInput, setShowCustomInput] = useState(false);
+  const [selectedSection, setSelectedSection] = useKeptState('others-section', COMMON_SECTIONS[0]);
+  const [customSectionName, setCustomSectionName] = useKeptState('others-new-section', '');
+  const [showCustomInput, setShowCustomInput] = useKeptState('others-new-section-open', false);
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage] = useState(10); // Pagination appears when total items > 10
   const [showClearDialog, setShowClearDialog] = useState(false);
@@ -73,7 +73,7 @@ export function OthersForm() {
   const sectionOf = (item: OtherItem | null) =>
     Object.keys(resumeData.others || {}).find((name) => item && resumeData.others?.[name]?.includes?.(item));
 
-  const { register, submit, save, edit, close, editing, isDirty } = useEntryForm<OtherItem>(EMPTY, (data, editing) => {
+  const { register, submit, save, edit, close, editing, isDirty } = useEntryForm<OtherItem>('others', EMPTY, (data, editing) => {
     const currentSections = resumeData.others || {};
     const sectionItems = currentSections[sectionName] || [];
     const oldSection = sectionOf(editing);

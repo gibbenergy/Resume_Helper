@@ -32,7 +32,7 @@ export function ProjectsForm() {
   const { resumeData, addProject, removeProject, clearProjects, updateProject, moveProjectUp, moveProjectDown } = useResumeStore();
   const { toast } = useToast();
   const [showClearDialog, setShowClearDialog] = useState(false);
-  const { register, submit, save, edit, close, editing } = useEntryForm<ProjectEntry>(EMPTY, (data, editing) => {
+  const { register, submit, save, edit, close, editing } = useEntryForm<ProjectEntry>('projects', EMPTY, (data, editing) => {
     const index = editing ? resumeData.projects.indexOf(editing) : -1;
     if (index >= 0) {
       updateProject(index, data);

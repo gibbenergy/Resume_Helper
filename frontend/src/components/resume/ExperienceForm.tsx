@@ -36,7 +36,7 @@ export function ExperienceForm() {
   const { resumeData, addExperience, removeExperience, clearExperience, updateExperience, moveExperienceUp, moveExperienceDown } = useResumeStore();
   const { toast } = useToast();
   const [showClearDialog, setShowClearDialog] = useState(false);
-  const { register, submit, save, edit, close, editing } = useEntryForm<typeof EMPTY, ExperienceEntry>(EMPTY, (data, editing) => {
+  const { register, submit, save, edit, close, editing } = useEntryForm<typeof EMPTY, ExperienceEntry>('experience', EMPTY, (data, editing) => {
     const entry = {
       ...data,
       achievements: data.achievements.split('\n').map(withoutBullet).filter(Boolean),
