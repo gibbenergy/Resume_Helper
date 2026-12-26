@@ -19,6 +19,9 @@ import { useEntryForm } from '@/lib/useEntryForm';
 import type { ExperienceEntry } from '@/lib/types';
 import { Briefcase, RotateCcw, Trash2, Plus, Pencil, Save, ChevronUp, ChevronDown } from 'lucide-react';
 
+/** Achievements are lines of text; a bullet in front is optional. A minus before a number is part of the text. */
+const withoutBullet = (line: string) => line.trim().replace(/^([-•*]\s+|•|-(?!\d))/, '').trim();
+
 const EMPTY = {
   company: '',
   position: '',
@@ -36,11 +39,7 @@ export function ExperienceForm() {
   const { register, submit, save, edit, close, editing } = useEntryForm<typeof EMPTY, ExperienceEntry>(EMPTY, (data, editing) => {
     const entry = {
       ...data,
-      achievements: data.achievements
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line.startsWith('-'))
-        .map((line) => line.replace(/^-\s*/, '')),
+      achievements: data.achievements.split('\n').map(withoutBullet).filter(Boolean),
     };
     const index = editing ? resumeData.experience.indexOf(editing) : -1;
     if (index >= 0) {
@@ -190,7 +189,7 @@ export function ExperienceForm() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="achievements" className="text-xs font-semibold text-muted-foreground">
-              Achievements (one per line, start with -)
+              Achievements (one per line)
             </Label>
             <Textarea
               id="achievements"

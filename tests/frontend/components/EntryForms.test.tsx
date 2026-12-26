@@ -95,6 +95,16 @@ describe.each([
 });
 
 describe('Achievements', () => {
+  it('are saved for an existing job, shown in the list, and need no dash', async () => {
+    showJobs(job('Sample Co'));
+    await icon('pencil');
+    type({ achievements: 'Cut costs by 10%\n- Led a team of 5\n\n-Built a plant\n• Trained staff\n-5% scrap rate' });
+    await save();
+    const want = ['Cut costs by 10%', 'Led a team of 5', 'Built a plant', 'Trained staff', '-5% scrap rate'];
+    expect(saved('experience')).toEqual([expect.objectContaining({ company: 'Sample Co', achievements: want })]);
+    expect(screen.getByText('5 achievements')).toBeTruthy();
+  });
+
   it('stay the same when something else is changed', async () => {
     showJobs(job('Sample Co', ['-5% scrap rate', 'Grew - and grew -']));
     await icon('pencil');
