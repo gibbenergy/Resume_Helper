@@ -14,7 +14,7 @@ It does NOT handle:
 
 import json
 import logging
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Tuple
 
 from backend.core.infrastructure.config.env_loader import EnvLoader
 from backend.core.infrastructure.providers.litellm_provider import LiteLLMProvider
@@ -87,23 +87,30 @@ class ResumeService:
             logger.error(f"Failed to switch provider: {e}")
             return f"Failed to switch to {provider_name}: {str(e)}"
     
-    def switch_to_litellm_provider(
-        self,
-        provider: str,
-        model: Optional[str] = None,
-        api_key: Optional[str] = None
-    ) -> str:
-        """Switch to LiteLLM provider with specified settings."""
-        try:
-            self.litellm_provider = LiteLLMProvider(
-                provider=provider,
-                model=model,
-                api_key=api_key
-            )
-            return f"Switched to LiteLLM {provider} provider successfully"
-        except Exception as e:
-            logger.error(f"Error switching to LiteLLM provider: {e}")
-            return f"Error switching to LiteLLM provider: {str(e)}"
+    def connect_provider(self, provider_name: str, model: Optional[str], api_key: Optional[str]) -> Tuple[bool, str]:
+        """
+        Test an AI provider, and switch to it only if it answers.
+        
+        Without an API key, the saved one is tested. A new key is saved only if it works.
+        """
+        provider = EnvLoader.PROVIDER_MAPPING[provider_name]
+        candidate = LiteLLMProvider(provider, model, api_key)
+        if not candidate.api_key:
+            return False, "Please enter an API key first."
+        
+        success, message = candidate.check_connection()
+        if success:
+            if api_key and not candidate.is_local:
+                self.env_loader.save_env_var(EnvLoader.KEY_NAMES[provider][0], api_key)
+            self._use_provider(candidate, provider_name)
+        return success, message
+    
+    def _use_provider(self, provider: LiteLLMProvider, provider_name: str) -> None:
+        """Make this the current AI provider and remember it for the next start."""
+        self.litellm_provider = provider
+        self.ai_workflows = ResumeAIWorkflows(provider)
+        self.env_loader.save_env_var("RESUME_HELPER_LAST_PROVIDER", provider_name)
+        self.env_loader.save_env_var("RESUME_HELPER_LAST_MODEL", provider.current_model or "")
     
     def get_current_provider(self) -> str:
         """Get the name of the current AI provider."""
@@ -118,10 +125,6 @@ class ResumeService:
     def get_litellm_provider(self) -> LiteLLMProvider:
         """Get the LiteLLM provider instance."""
         return self.litellm_provider
-    
-    def test_api_key(self, api_key: str, model: Optional[str] = None) -> str:
-        """Test and save API key with the specified model."""
-        return self.litellm_provider.test_api_key(api_key, model or "")
     
     # ========== AI Workflow Delegation ==========
     

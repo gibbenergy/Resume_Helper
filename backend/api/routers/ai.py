@@ -171,84 +171,22 @@ async def get_improvement_suggestions(
 
 
 @router.post("/test-api-key")
-async def test_api_key(
+def test_api_key(
     request: TestAPIKeyRequest,
     resume_helper: ResumeHelper = Depends(get_resume_helper)
 ) -> Dict[str, Any]:
-    """Test and save API key for AI provider."""
-    try:
-        mapped_provider = EnvLoader.PROVIDER_MAPPING.get(request.provider, request.provider.lower())
-        
-        api_key_to_use = request.api_key
-        if mapped_provider in ["ollama", "llamacpp", "lmstudio", "lemonade"]:
-            api_key_to_use = "sk-no-key-required"
-        
-        result = resume_helper.switch_to_litellm_provider(
-            provider=mapped_provider,
-            model=request.model,
-            api_key=api_key_to_use
-        )
-        
-        from backend.core.workflows.resume_workflows import ResumeAIWorkflows
-        resume_helper.ai_workflows = ResumeAIWorkflows(resume_helper.get_litellm_provider())
-        
-        provider_switch_success = (
-            "✅" in str(result) or 
-            "success" in str(result).lower() or 
-            "Switched" in str(result) or
-            "switched" in str(result).lower()
-        )
-        
-        provider = resume_helper.get_litellm_provider()
-        
-        if mapped_provider not in ["ollama", "llamacpp", "lmstudio", "lemonade"] and request.api_key:
-            provider.set_api_key(request.api_key)
-        
-        if mapped_provider in ["ollama", "llamacpp", "lmstudio", "lemonade"]:
-            test_result = provider.test_api_key("sk-no-key-required", request.model or "")
-        else:
-            test_result = provider.test_api_key(request.api_key or "", request.model or "")
-        
-        test_explicit_success = "success" in test_result.lower() or "valid" in test_result.lower()
-        
-        is_truncation_error = (
-            "truncated" in test_result.lower() or 
-            "finish_reason" in test_result.lower() or
-            "max_tokens" in test_result.lower() or
-            "token limit" in test_result.lower() or
-            "content length: 0" in test_result.lower()
-        )
-        
-        test_success = test_explicit_success or (provider_switch_success and is_truncation_error)
-        should_save_key = test_success or provider_switch_success
-        
-        if should_save_key:
-            env_loader = resume_helper.env_loader
-
-            if mapped_provider == "ollama":
-                env_loader.save_env_var("OLLAMA_API_KEY", "ollama-local-dummy-key")
-            elif request.api_key and request.api_key.strip():
-                env_key = f"{mapped_provider.upper()}_API_KEY"
-                env_loader.save_env_var(env_key, request.api_key)
-
-            env_loader.save_env_var("RESUME_HELPER_LAST_PROVIDER", request.provider)
-            if request.model:
-                env_loader.save_env_var("RESUME_HELPER_LAST_MODEL", request.model)
-        
-        if test_success and is_truncation_error and not test_explicit_success:
-            final_message = "✅ API key is valid (provider switch successful)"
-        else:
-            final_message = test_result
-        
-        response_data = {
-            "success": test_success,
-            "message": final_message,
-            "provider": mapped_provider
-        }
-        
-        return response_data
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error testing API key: {str(e)}")
+    """Test an AI provider. The key and the choice are saved only if it works."""
+    if request.provider not in EnvLoader.PROVIDER_MAPPING:
+        raise HTTPException(status_code=400, detail="Unknown AI provider")
+    
+    # A copied key can contain spaces or line breaks
+    api_key = "".join(request.api_key.split())
+    success, message = resume_helper.connect_provider(request.provider, request.model or None, api_key or None)
+    return {
+        "success": success,
+        "message": message,
+        "provider": EnvLoader.PROVIDER_MAPPING[request.provider]
+    }
 
 
 @router.get("/providers")

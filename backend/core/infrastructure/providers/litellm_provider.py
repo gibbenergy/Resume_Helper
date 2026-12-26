@@ -206,7 +206,7 @@ class LiteLLMProvider:
                 finish_reason = getattr(first_choice, 'finish_reason', None)
                 message = getattr(first_choice, 'message', None)
                 if message:
-                    content = getattr(message, 'content', "")
+                    content = getattr(message, 'content', None) or ""
                     
                     # Check for truncation (finish_reason='length' or very short content)
                     if finish_reason == 'length':
@@ -229,7 +229,7 @@ class LiteLLMProvider:
                         
                         # Try alternative access methods
                         if hasattr(message, 'text'):
-                            content = message.text
+                            content = message.text or ""
                         elif isinstance(message, dict):
                             content = message.get('content', '')
                     
@@ -297,32 +297,15 @@ class LiteLLMProvider:
         self.current_model = model_name
         return f"Model set to {model_name}"
     
-    def test_api_key(self, api_key: str, model: str) -> str:
-        """Test if an API key is valid."""
-        try:
-            # For all local providers, skip API key test and just test connection
-            if self.is_local:
-                logger.info(f"Testing {self.provider} connection...")
-                test_messages = [{"role": "user", "content": "test"}]
-                response, error = self._call_litellm_completion(test_messages, model or self.current_model, max_tokens=5)
-                if response:
-                    return f"✅ {self.provider} connection successful"
-                else:
-                    return f"❌ {self.provider} connection failed: {error}"
-            
-            candidate = LiteLLMProvider(self.provider, model or self.current_model, api_key)
-            test_messages = [{"role": "user", "content": "Hello"}]
-            response, error = candidate._call_litellm_completion(test_messages, max_tokens=5)
-            
-            return "✅ API key is valid" if response else f"❌ API key test failed: {error}"
-        except Exception as e:
-            logger.error(f"API key test failed: {type(e).__name__}")
-            return f"❌ API key test failed: {str(e)}"
-    
-    def set_api_key(self, api_key: str) -> str:
-        """Set the API key for the current provider."""
-        self.api_key = api_key
-        return self.test_api_key(api_key, self.current_model)
+    def check_connection(self) -> Tuple[bool, str]:
+        """Ask for a very short answer to see whether the key, model and address work."""
+        response, error = self._call_litellm_completion([{"role": "user", "content": "Hello"}], max_tokens=16)
+        # An answer cut off by our own small limit still proves that the provider accepted us
+        cut_off = error and any(text in error for text in (
+            "Response was truncated", "Token limit reached", "output limit was reached"))
+        if response or cut_off:
+            return True, "✅ Connection successful" if self.is_local else "✅ API key is valid"
+        return False, error or "The AI did not answer."
     
     def get_provider_name(self) -> str:
         """Get the name of the current AI provider."""
