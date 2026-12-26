@@ -24,7 +24,8 @@ if _PACKAGE_ROOT not in sys.path:
 
 # Define shared paths that all generators need
 TEMPLATE_DIR = os.path.join(_GENERATORS_DIR, 'templates')
-TEMP_DIR = os.path.join(_PACKAGE_ROOT, 'temp')
+# The app empties TEMP_DIR at startup, so the tests point it somewhere else.
+TEMP_DIR = os.environ.get('RESUME_HELPER_TEMP_DIR') or os.path.join(_PACKAGE_ROOT, 'temp')
 
 # Ensure temp directory exists
 os.makedirs(TEMP_DIR, exist_ok=True)

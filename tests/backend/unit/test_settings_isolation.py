@@ -57,6 +57,24 @@ class TestSettingsIsolation:
             engine.dispose()
         assert not db_path.startswith(os.path.normcase(PROJECT_ROOT) + os.sep)
 
+    def test_temp_folder_is_outside_the_project(self):
+        """The app empties its temp folder at startup, so tests need their own."""
+        from backend.api.dependencies import get_resume_helper
+        from backend.core.infrastructure.generators import TEMP_DIR
+
+        temp_dir = os.path.normcase(os.path.abspath(TEMP_DIR))
+        assert not temp_dir.startswith(os.path.normcase(PROJECT_ROOT) + os.sep)
+        assert get_resume_helper().resume_gen.temp_dir == TEMP_DIR
+
+    def test_everything_lives_in_this_runs_own_folder(self):
+        """Settings, database and temp files share one folder no other run uses."""
+        run_folders = {
+            os.path.dirname(os.environ[name])
+            for name in ("RESUME_HELPER_ENV_FILE", "RESUME_HELPER_DB_PATH", "RESUME_HELPER_TEMP_DIR")
+        }
+        assert len(run_folders) == 1
+        assert os.path.basename(run_folders.pop()).startswith("resume_helper_tests_")
+
     def test_internet_is_blocked(self):
         """Connections to anything but this computer are refused."""
         with pytest.raises(OSError, match="disabled during tests"):

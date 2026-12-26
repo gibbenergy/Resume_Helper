@@ -1,24 +1,24 @@
 """
 Shared fixtures for Resume Helper backend tests.
 
-IMPORTANT: All tests use a separate test database to prevent pollution
-of the production database. The test database is created fresh for each
-test module and deleted after all tests complete.
+IMPORTANT: Every test run gets its own new folder for settings, database and
+temporary files. Real data is never touched, and several runs can happen at
+the same time. The folder is deleted when the run ends.
 """
 import os
+import shutil
 import tempfile
 
 # Isolate tests from the real .env file and from network access.
 # These must be set before importing backend modules, because EnvLoader and
 # LiteLLM read them at import/initialization time.
-_TEST_DATA_DIR = os.path.join(tempfile.gettempdir(), "resume_helper_tests")
+_TEST_DATA_DIR = tempfile.mkdtemp(prefix="resume_helper_tests_")
 _TEST_ENV_FILE = os.path.join(_TEST_DATA_DIR, "test.env")
 _TEST_DB_FILE = os.path.join(_TEST_DATA_DIR, "test_applications.db")
-os.makedirs(_TEST_DATA_DIR, exist_ok=True)
-if os.path.exists(_TEST_ENV_FILE):
-    os.remove(_TEST_ENV_FILE)
+_TEST_TEMP_DIR = os.path.join(_TEST_DATA_DIR, "temp")
 os.environ["RESUME_HELPER_ENV_FILE"] = _TEST_ENV_FILE
 os.environ["RESUME_HELPER_DB_PATH"] = _TEST_DB_FILE
+os.environ["RESUME_HELPER_TEMP_DIR"] = _TEST_TEMP_DIR
 os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
 os.environ["LITELLM_OFFLINE_MODE"] = "true"
 # In its default "DEV" mode LiteLLM loads the project's real .env by itself.
@@ -29,10 +29,21 @@ from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 from backend.api.main import app
 from backend.api.routers.applications import get_app_workflows
 from backend.core.workflows.application_workflows import ApplicationWorkflows
 from backend.core.infrastructure.repositories.sql_application_repository import SQLApplicationRepository
+
+# Windows cannot delete a database file that is still open, so remember every
+# database the run opens and close them all at the end.
+_opened_engines = set()
+
+
+@event.listens_for(Engine, "engine_connect")
+def _remember_engine(connection):
+    _opened_engines.add(connection.engine)
 
 
 class _FakeMessage:
@@ -114,28 +125,16 @@ def stub_ai_and_updater():
         yield
 
 
-# Global test database path - shared across all tests in a session
-_test_db_path = None
+# Shared across all tests in a session
 _test_repository = None
 _test_workflows = None
-
-
-def get_test_db_path():
-    """Get or create the test database path."""
-    global _test_db_path
-    if _test_db_path is None:
-        # Create test database in a temp directory
-        test_data_dir = os.path.join(tempfile.gettempdir(), "resume_helper_tests")
-        os.makedirs(test_data_dir, exist_ok=True)
-        _test_db_path = os.path.join(test_data_dir, "test_applications.db")
-    return _test_db_path
 
 
 def get_test_workflows():
     """Get or create test workflows with test database."""
     global _test_repository, _test_workflows
     if _test_workflows is None:
-        _test_repository = SQLApplicationRepository(db_path=get_test_db_path())
+        _test_repository = SQLApplicationRepository(db_path=_TEST_DB_FILE)
         _test_workflows = ApplicationWorkflows(repository=_test_repository)
     return _test_workflows
 
@@ -145,34 +144,22 @@ def setup_test_database():
     """
     Session-scoped fixture to set up and tear down test database.
 
-    This runs once at the start of the test session and cleans up
-    the test database when all tests are complete.
+    This runs once at the start of the test session and deletes this run's
+    folder when all tests are complete.
     """
-    # Setup: ensure clean test database
-    test_db = get_test_db_path()
-    if os.path.exists(test_db):
-        os.remove(test_db)
-
-    # Initialize the test database
+    # Initialize the test database (the folder is new, so it starts empty)
     get_test_workflows()
 
     yield  # Run all tests
 
-    # Teardown: remove test database and test env file
-    global _test_db_path, _test_repository, _test_workflows
-    if _test_db_path and os.path.exists(_test_db_path):
-        try:
-            os.remove(_test_db_path)
-        except Exception:
-            pass  # Ignore cleanup errors
-    if os.path.exists(_TEST_ENV_FILE):
-        try:
-            os.remove(_TEST_ENV_FILE)
-        except Exception:
-            pass
-    _test_db_path = None
+    # Teardown: close every database, then remove only this run's folder
+    global _test_repository, _test_workflows
     _test_repository = None
     _test_workflows = None
+    for engine in _opened_engines:
+        engine.dispose()
+    _opened_engines.clear()
+    shutil.rmtree(_TEST_DATA_DIR, ignore_errors=True)
 
 
 @pytest.fixture(scope="function")
