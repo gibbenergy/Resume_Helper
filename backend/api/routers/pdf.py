@@ -613,7 +613,7 @@ async def generate_tailored_resume_pdf(
     request: Dict[str, Any],
     resume_helper: ResumeHelper = Depends(get_resume_helper)
 ) -> FileResponse:
-    """Generate tailored resume PDF with metadata embedding."""
+    """Generate tailored resume PDF, without hidden resume data or AI labels."""
     try:
         import datetime as dt
         import re
@@ -667,34 +667,28 @@ async def generate_tailored_resume_pdf(
         if not success or not os.path.exists(pdf_path):
             raise HTTPException(status_code=500, detail="Failed to generate tailored resume PDF")
         
-        # Embed metadata if pypdf is available
+        # This file goes to employers, so it carries no hidden resume data and
+        # no AI label. Only the creator name is set, as in normal exports.
         try:
-            import pypdf
             from pypdf import PdfWriter, PdfReader
-            
+
             with open(pdf_path, 'rb') as file:
                 pdf_reader = PdfReader(file)
                 pdf_writer = PdfWriter()
-                
+
                 for page in pdf_reader.pages:
                     pdf_writer.add_page(page)
-                
+
                 metadata = pdf_reader.metadata or {}
-                metadata.update({
-                    '/ResumeData': json.dumps(tailored_resume),
-                    '/Creator': 'Resume Helper App - AI Resume Helper',
-                    '/ResumeHelperVersion': '1.0',
-                    '/AIGenerated': 'true',
-                    '/Source': 'ai_resume_helper'
-                })
+                metadata.update({'/Creator': 'Resume Helper App'})
                 pdf_writer.add_metadata(metadata)
-                
+
                 with open(pdf_path, 'wb') as output_file:
                     pdf_writer.write(output_file)
         except ImportError:
-            pass  # pypdf not available, skip metadata embedding
+            pass  # pypdf not available, keep the PDF as generated
         except Exception:
-            pass  # Metadata embedding failed, continue anyway
+            pass  # Setting the creator failed, keep the PDF as generated
         
         return FileResponse(
             pdf_path,
