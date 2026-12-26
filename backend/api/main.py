@@ -25,13 +25,28 @@ app = FastAPI(
 # Custom validation error handler
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    """Log validation errors for debugging."""
-    logger.error(f"Validation error on {request.method} {request.url.path}")
-    logger.error(f"Validation details: {exc.errors()}")
-    logger.error(f"Request body: {await request.body()}")
+    """Log only which fields failed validation, never the submitted values."""
+    sanitized_errors = [
+        {
+            "loc": err.get("loc"),
+            "msg": err.get("msg"),
+            "type": err.get("type"),
+        }
+        for err in exc.errors()
+    ]
+    failed_fields = [
+        ".".join(str(part) for part in (err.get("loc") or ()))
+        for err in sanitized_errors
+    ]
+    logger.error(
+        "Validation error on %s %s: fields=%s",
+        request.method,
+        request.url.path,
+        failed_fields,
+    )
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        content={"detail": exc.errors(), "body": exc.body},
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={"detail": sanitized_errors},
     )
 
 # Only the app's own pages may read replies
