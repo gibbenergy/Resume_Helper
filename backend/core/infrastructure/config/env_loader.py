@@ -9,6 +9,19 @@ from typing import Dict, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
+ENV_FILE_ENV_VAR = "RESUME_HELPER_ENV_FILE"
+
+
+def resolve_env_file_path(project_root: Optional[str] = None) -> str:
+    """Return the .env path, honoring the RESUME_HELPER_ENV_FILE override."""
+    override = os.environ.get(ENV_FILE_ENV_VAR)
+    if override:
+        return override
+    if project_root is None:
+        current_dir = os.path.dirname(os.path.abspath(__file__))
+        project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(current_dir))))
+    return os.path.join(project_root, '.env')
+
 
 class EnvLoader:
     """Loads and manages environment configuration."""
@@ -30,11 +43,8 @@ class EnvLoader:
     
     def __init__(self, project_root: Optional[str] = None):
         """Initialize with optional project root path."""
-        if project_root is None:
-            current_dir = os.path.dirname(os.path.abspath(__file__))
-            project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(current_dir))))
-        self.project_root = project_root
-        self.env_file_path = os.path.join(project_root, '.env')
+        self.env_file_path = resolve_env_file_path(project_root)
+        self.project_root = os.path.dirname(self.env_file_path)
     
     def load_env_vars(self) -> Dict[str, str]:
         """Load all environment variables from .env file."""

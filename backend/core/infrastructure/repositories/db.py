@@ -169,6 +169,9 @@ class Profile(Base):
         }
 
 
+DB_PATH_ENV_VAR = "RESUME_HELPER_DB_PATH"
+
+
 def init_database(db_path: str = None):
     """
     Initialize database and create all tables.
@@ -179,6 +182,8 @@ def init_database(db_path: str = None):
     Returns:
         tuple: (engine, SessionLocal) for database operations
     """
+    if db_path is None:
+        db_path = os.environ.get(DB_PATH_ENV_VAR)
     if db_path is None:
         project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         data_dir = os.path.join(project_root, 'data')

@@ -17,7 +17,9 @@ import litellm
 from litellm import completion
 from litellm.exceptions import APIError, AuthenticationError, RateLimitError, APIConnectionError
 
-load_dotenv()
+from backend.core.infrastructure.config.env_loader import resolve_env_file_path
+
+load_dotenv(resolve_env_file_path())
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)

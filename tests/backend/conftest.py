@@ -6,13 +6,112 @@ of the production database. The test database is created fresh for each
 test module and deleted after all tests complete.
 """
 import os
-import pytest
 import tempfile
+
+# Isolate tests from the real .env file and from network access.
+# These must be set before importing backend modules, because EnvLoader and
+# LiteLLM read them at import/initialization time.
+_TEST_DATA_DIR = os.path.join(tempfile.gettempdir(), "resume_helper_tests")
+_TEST_ENV_FILE = os.path.join(_TEST_DATA_DIR, "test.env")
+_TEST_DB_FILE = os.path.join(_TEST_DATA_DIR, "test_applications.db")
+os.makedirs(_TEST_DATA_DIR, exist_ok=True)
+if os.path.exists(_TEST_ENV_FILE):
+    os.remove(_TEST_ENV_FILE)
+os.environ["RESUME_HELPER_ENV_FILE"] = _TEST_ENV_FILE
+os.environ["RESUME_HELPER_DB_PATH"] = _TEST_DB_FILE
+os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+os.environ["LITELLM_OFFLINE_MODE"] = "true"
+# In its default "DEV" mode LiteLLM loads the project's real .env by itself.
+os.environ["LITELLM_MODE"] = "PRODUCTION"
+
+import socket
+from unittest.mock import patch
+
+import pytest
 from fastapi.testclient import TestClient
 from backend.api.main import app
 from backend.api.routers.applications import get_app_workflows
 from backend.core.workflows.application_workflows import ApplicationWorkflows
 from backend.core.infrastructure.repositories.sql_application_repository import SQLApplicationRepository
+
+
+class _FakeMessage:
+    def __init__(self, content: str):
+        self.content = content
+
+
+class _FakeChoice:
+    def __init__(self, content: str):
+        self.message = _FakeMessage(content)
+        self.finish_reason = "stop"
+
+
+class _FakeCompletionResponse:
+    def __init__(self, content: str = "stub response"):
+        self.choices = [_FakeChoice(content)]
+        self.model = "stub-model"
+        self.usage = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+
+
+def _fake_completion(*args, **kwargs):
+    return _FakeCompletionResponse()
+
+
+_LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
+
+
+def _is_loopback(address) -> bool:
+    if isinstance(address, tuple) and address:
+        return str(address[0]) in _LOOPBACK_HOSTS
+    return False
+
+
+@pytest.fixture(scope="session", autouse=True)
+def block_network():
+    """Fail fast if any test tries to open a non-loopback network connection."""
+    orig_connect = socket.socket.connect
+    orig_connect_ex = socket.socket.connect_ex
+    orig_create_connection = socket.create_connection
+    orig_getaddrinfo = socket.getaddrinfo
+
+    def _guarded_connect(self, address):
+        if _is_loopback(address):
+            return orig_connect(self, address)
+        raise OSError(f"Network access is disabled during tests: {address}")
+
+    def _guarded_connect_ex(self, address):
+        if _is_loopback(address):
+            return orig_connect_ex(self, address)
+        raise OSError(f"Network access is disabled during tests: {address}")
+
+    def _guarded_create_connection(address, *args, **kwargs):
+        if _is_loopback(address):
+            return orig_create_connection(address, *args, **kwargs)
+        raise OSError(f"Network access is disabled during tests: {address}")
+
+    def _guarded_getaddrinfo(host, *args, **kwargs):
+        if str(host) in _LOOPBACK_HOSTS:
+            return orig_getaddrinfo(host, *args, **kwargs)
+        raise OSError(f"DNS lookup is disabled during tests: {host}")
+
+    with patch.object(socket.socket, "connect", _guarded_connect), \
+         patch.object(socket.socket, "connect_ex", _guarded_connect_ex), \
+         patch("socket.create_connection", _guarded_create_connection), \
+         patch("socket.getaddrinfo", _guarded_getaddrinfo):
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def stub_ai_and_updater():
+    """Replace real AI calls and package upgrades with stand-ins."""
+    with patch(
+        "backend.core.infrastructure.providers.litellm_provider.completion",
+        side_effect=_fake_completion,
+    ), patch(
+        "backend.core.infrastructure.providers.auto_updater.force_update_litellm",
+        return_value="LiteLLM update skipped in tests",
+    ):
+        yield
 
 
 # Global test database path - shared across all tests in a session
@@ -59,13 +158,18 @@ def setup_test_database():
 
     yield  # Run all tests
 
-    # Teardown: remove test database
+    # Teardown: remove test database and test env file
     global _test_db_path, _test_repository, _test_workflows
     if _test_db_path and os.path.exists(_test_db_path):
         try:
             os.remove(_test_db_path)
         except Exception:
             pass  # Ignore cleanup errors
+    if os.path.exists(_TEST_ENV_FILE):
+        try:
+            os.remove(_TEST_ENV_FILE)
+        except Exception:
+            pass
     _test_db_path = None
     _test_repository = None
     _test_workflows = None

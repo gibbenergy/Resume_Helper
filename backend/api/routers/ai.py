@@ -177,8 +177,6 @@ async def test_api_key(
 ) -> Dict[str, Any]:
     """Test and save API key for AI provider."""
     try:
-        import os
-        
         provider_mapping = {
             "OpenAI": "openai",
             "Anthropic (Claude)": "anthropic",
@@ -237,43 +235,17 @@ async def test_api_key(
         should_save_key = test_success or provider_switch_success
         
         if should_save_key:
-            current_dir = os.path.dirname(os.path.abspath(__file__))
-            project_root = os.path.dirname(os.path.dirname(os.path.dirname(current_dir)))
-            env_file_path = os.path.join(project_root, '.env')
-            
-            def save_env_var(key: str, value: str):
-                """Save environment variable to .env file."""
-                try:
-                    env_vars = {}
-                    if os.path.exists(env_file_path):
-                        with open(env_file_path, 'r', encoding='utf-8') as f:
-                            for line in f:
-                                line = line.strip()
-                                if line and not line.startswith('#') and '=' in line:
-                                    parts = line.split('=', 1)
-                                    if len(parts) == 2:
-                                        env_key = parts[0].strip()
-                                        env_vars[env_key] = parts[1].strip().strip('"').strip("'")
-                    
-                    env_vars[key] = value
-                    
-                    with open(env_file_path, 'w', encoding='utf-8') as f:
-                        for env_key, env_value in env_vars.items():
-                            f.write(f'{env_key}={env_value}\n')
-                    
-                    os.environ[key] = value
-                except Exception as e:
-                    logging.warning(f"Failed to save {key} to .env file: {e}")
-            
+            env_loader = resume_helper.env_loader
+
             if mapped_provider == "ollama":
-                save_env_var("OLLAMA_API_KEY", "ollama-local-dummy-key")
+                env_loader.save_env_var("OLLAMA_API_KEY", "ollama-local-dummy-key")
             elif request.api_key and request.api_key.strip():
                 env_key = f"{mapped_provider.upper()}_API_KEY"
-                save_env_var(env_key, request.api_key)
-            
-            save_env_var("RESUME_HELPER_LAST_PROVIDER", request.provider)
+                env_loader.save_env_var(env_key, request.api_key)
+
+            env_loader.save_env_var("RESUME_HELPER_LAST_PROVIDER", request.provider)
             if request.model:
-                save_env_var("RESUME_HELPER_LAST_MODEL", request.model)
+                env_loader.save_env_var("RESUME_HELPER_LAST_MODEL", request.model)
         
         if test_success and is_truncation_error and not test_explicit_success:
             final_message = "✅ API key is valid (provider switch successful)"
