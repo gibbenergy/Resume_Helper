@@ -5,11 +5,15 @@ Handles .env file parsing and provider configuration.
 
 import os
 import logging
+from threading import Lock
 from typing import Dict, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
 ENV_FILE_ENV_VAR = "RESUME_HELPER_ENV_FILE"
+
+# Saving reads the whole file and writes it again, so only one save may run at a time
+_save_lock = Lock()
 
 
 def resolve_env_file_path(project_root: Optional[str] = None) -> str:
@@ -58,17 +62,21 @@ class EnvLoader:
     
     def load_env_vars(self) -> Dict[str, str]:
         """Load all environment variables from .env file."""
+        try:
+            return self._read_env_file()
+        except Exception as e:
+            logger.warning(f"Could not load .env file: {e}")
+            return {}
+    
+    def _read_env_file(self) -> Dict[str, str]:
         env_vars = {}
         if os.path.exists(self.env_file_path):
-            try:
-                with open(self.env_file_path, 'r', encoding='utf-8') as f:
-                    for line in f:
-                        line = line.strip()
-                        if line and not line.startswith('#') and '=' in line:
-                            key, value = line.split('=', 1)
-                            env_vars[key.strip()] = value.strip().strip('"').strip("'")
-            except Exception as e:
-                logger.warning(f"Could not load .env file: {e}")
+            with open(self.env_file_path, 'r', encoding='utf-8') as f:
+                for line in f:
+                    line = line.strip()
+                    if line and not line.startswith('#') and '=' in line:
+                        key, value = line.split('=', 1)
+                        env_vars[key.strip()] = value.strip().strip('"').strip("'")
         return env_vars
     
     def get_saved_provider_config(self) -> Tuple[str, Optional[str], Optional[str]]:
@@ -100,12 +108,14 @@ class EnvLoader:
             True if successful, False otherwise
         """
         try:
-            env_vars = self.load_env_vars()
-            env_vars[key] = value
-            
-            with open(self.env_file_path, 'w', encoding='utf-8') as f:
-                for env_key, env_value in env_vars.items():
-                    f.write(f'{env_key}={env_value}\n')
+            with _save_lock:
+                # If the file cannot be read, this stops here instead of losing the other settings
+                env_vars = self._read_env_file()
+                env_vars[key] = value
+                
+                with open(self.env_file_path, 'w', encoding='utf-8') as f:
+                    for env_key, env_value in env_vars.items():
+                        f.write(f'{env_key}={env_value}\n')
             
             os.environ[key] = value
             return True

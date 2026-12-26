@@ -25,9 +25,12 @@ from backend.core.infrastructure.providers import model_catalog
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
 
+# Routes that wait for an AI are plain "def": FastAPI then runs them in the background,
+# so the rest of the app keeps working meanwhile.
+
 
 @router.post("/analyze-job")
-async def analyze_job(
+def analyze_job(
     request: JobAnalysisRequest,
     resume_helper: ResumeHelper = Depends(get_resume_helper)
 ) -> Dict[str, Any]:
@@ -73,7 +76,7 @@ async def analyze_job(
 
 
 @router.post("/tailor-resume")
-async def tailor_resume(
+def tailor_resume(
     request: TailorResumeRequest,
     resume_helper: ResumeHelper = Depends(get_resume_helper)
 ) -> Dict[str, Any]:
@@ -105,7 +108,7 @@ async def tailor_resume(
 
 
 @router.post("/generate-cover-letter")
-async def generate_cover_letter(
+def generate_cover_letter(
     request: CoverLetterRequest,
     resume_helper: ResumeHelper = Depends(get_resume_helper)
 ) -> Dict[str, Any]:
@@ -137,7 +140,7 @@ async def generate_cover_letter(
 
 
 @router.post("/improvement-suggestions")
-async def get_improvement_suggestions(
+def get_improvement_suggestions(
     request: ImprovementSuggestionsRequest,
     resume_helper: ResumeHelper = Depends(get_resume_helper)
 ) -> Dict[str, Any]:
@@ -259,7 +262,7 @@ async def get_cost(
 
 
 @router.post("/update-litellm")
-async def update_litellm() -> Dict[str, Any]:
+def update_litellm() -> Dict[str, Any]:
     """Update LiteLLM package to get current market pricing for cost estimation."""
     try:
         from backend.core.infrastructure.providers.auto_updater import force_update_litellm
