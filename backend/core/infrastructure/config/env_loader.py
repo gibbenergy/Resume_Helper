@@ -41,6 +41,16 @@ class EnvLoader:
     
     LOCAL_PROVIDERS = ["ollama", "llamacpp", "lmstudio", "lemonade"]
     
+    # Names an API key can be saved under. New keys use the first one.
+    KEY_NAMES = {
+        "openai": ("OPENAI_API_KEY",),
+        "anthropic": ("ANTHROPIC_API_KEY",),
+        "google": ("GOOGLE_API_KEY", "GEMINI_API_KEY"),
+        "groq": ("GROQ_API_KEY",),
+        "perplexity": ("PERPLEXITY_API_KEY",),
+        "xai": ("XAI_API_KEY",),
+    }
+    
     def __init__(self, project_root: Optional[str] = None):
         """Initialize with optional project root path."""
         self.env_file_path = resolve_env_file_path(project_root)
@@ -77,8 +87,8 @@ class EnvLoader:
         if saved_provider in self.LOCAL_PROVIDERS:
             saved_api_key = "sk-no-key-required"
         else:
-            env_key = f"{saved_provider.upper()}_API_KEY"
-            saved_api_key = env_vars.get(env_key)
+            names = self.KEY_NAMES[saved_provider]
+            saved_api_key = next((env_vars[name] for name in names if env_vars.get(name)), None)
         
         return saved_provider, saved_model, saved_api_key
     

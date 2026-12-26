@@ -17,12 +17,15 @@ import litellm
 from litellm import completion
 from litellm.exceptions import APIError, AuthenticationError, RateLimitError, APIConnectionError
 
-from backend.core.infrastructure.config.env_loader import resolve_env_file_path
+from backend.core.infrastructure.config.env_loader import EnvLoader, resolve_env_file_path
 
 load_dotenv(resolve_env_file_path())
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
+
+# Local servers ignore the key, but LiteLLM needs one
+LOCAL_API_KEY = "sk-no-key-required"
 
 PROVIDER_MODELS = {
     "openai": {
@@ -131,19 +134,11 @@ class LiteLLMProvider:
     def __init__(self, provider: str = "openai", model: Optional[str] = None, api_key: Optional[str] = None, base_url: Optional[str] = None):
         """Initialize the LiteLLM Provider."""
         self.provider = provider.lower()
-        self.custom_base_url = base_url  # Set this BEFORE _get_default_model so it can use it
         self.current_model = model or self._get_default_model(self.provider)
-        
-        if api_key:
-            self._set_provider_api_key(api_key)
-        else:
-            self._load_api_key_from_env()
-        
-        # Set custom base URL if provided or use default for provider
-        if base_url:
-            self._set_base_url(base_url)
-        else:
-            self._set_default_base_url()
+        self.is_local = self.provider in EnvLoader.LOCAL_PROVIDERS
+        # The key and address go with each request, so providers cannot overwrite each other's
+        self.api_key = LOCAL_API_KEY if self.is_local else api_key or self._find_saved_key()
+        self.custom_base_url = base_url or self._find_base_url()
         
         litellm.drop_params = True
         
@@ -156,151 +151,20 @@ class LiteLLMProvider:
             return provider_config["default"]
         return "gpt-4.1"
     
-    def _load_api_key_from_env(self):
-        """Load API key from environment variables."""
-        # Local providers don't need real API keys
-        if self.provider in ["ollama", "llamacpp", "lmstudio", "lemonade"]:
-            self._set_local_provider_config()
-            logger.info(f"Set dummy API key for {self.provider} (local provider)")
-            return
-        
-        env_key_map = {
-            "openai": "OPENAI_API_KEY",
-            "anthropic": "ANTHROPIC_API_KEY", 
-            "google": "GEMINI_API_KEY",
-            "groq": "GROQ_API_KEY",
-            "perplexity": "PERPLEXITY_API_KEY",
-            "xai": "XAI_API_KEY"
-        }
-        
-        env_key = env_key_map.get(self.provider)
-        if env_key:
-            api_key = os.getenv(env_key)
-            if api_key:
-                self._set_provider_api_key(api_key)
-                logger.info(f"Loaded API key for {self.provider}")
+    def _find_saved_key(self) -> Optional[str]:
+        """Get the saved API key for the current provider."""
+        names = EnvLoader.KEY_NAMES.get(self.provider, ())
+        return next((os.environ[name] for name in names if os.getenv(name)), None)
     
-    def _set_local_provider_config(self):
-        """Set configuration for local providers."""
-        if self.provider == "ollama":
-            os.environ["OLLAMA_API_KEY"] = "sk-no-key-required"
-            if "OLLAMA_API_BASE" not in os.environ:
-                os.environ["OLLAMA_API_BASE"] = "http://localhost:11434"
-        elif self.provider in ["llamacpp", "lmstudio", "lemonade"]:
-            # OpenAI-compatible local providers - set OPENAI_API_KEY and litellm.api_base
-            os.environ["OPENAI_API_KEY"] = "sk-no-key-required"
-            base_urls = {
-                "llamacpp": "http://localhost:8080/v1",
-                "lmstudio": "http://localhost:1234/v1",
-                "lemonade": "http://localhost:8000/api/v1"
-            }
-            base_url = base_urls.get(self.provider)
-            if base_url:
-                self.custom_base_url = base_url
-                litellm.api_base = base_url
-                logger.info(f"Set litellm.api_base for {self.provider}: {base_url}")
-    
-    def _set_base_url(self, base_url: str):
-        """Set custom base URL for OpenAI-compatible providers."""
-        self.custom_base_url = base_url
-        if self.provider in ["llamacpp", "lmstudio", "lemonade"]:
-            litellm.api_base = base_url
-            logger.info(f"Set custom base URL for {self.provider}: {base_url}")
-        else:
-            # Clear litellm.api_base for other providers to avoid pollution
-            if hasattr(litellm, 'api_base') and litellm.api_base is not None:
-                litellm.api_base = None
-                logger.info(f"Cleared litellm.api_base for {self.provider}")
-    
-    def _set_default_base_url(self):
-        """Set default base URL based on provider."""
-        # Check for environment variables first
-        env_map = {
-            "ollama": "OLLAMA_API_BASE",
-            "llamacpp": "LLAMACPP_API_BASE",
-            "lmstudio": "LMSTUDIO_API_BASE",
-            "lemonade": "LEMONADE_API_BASE"
-        }
-        
-        url_set = False
-        env_var = env_map.get(self.provider)
-        if env_var:
-            env_url = os.getenv(env_var)
-            if env_url:
-                self.custom_base_url = env_url
-                if self.provider in ["llamacpp", "lmstudio", "lemonade"]:
-                    litellm.api_base = env_url
-                logger.info(f"Using env base URL for {self.provider}: {env_url}")
-                url_set = True
-        
-        # Fall back to default configuration if not set from env
-        if not url_set:
-            provider_config = PROVIDER_MODELS.get(self.provider)
-            if provider_config and "base_url" in provider_config:
-                default_url = provider_config["base_url"]
-                self.custom_base_url = default_url
-                if self.provider in ["llamacpp", "lmstudio", "lemonade"]:
-                    litellm.api_base = default_url
-                    logger.info(f"Set default base URL for {self.provider}: {default_url}")
-        
-        # ALWAYS clear litellm.api_base for providers that don't need it (Ollama uses OLLAMA_API_BASE)
-        if self.provider not in ["llamacpp", "lmstudio", "lemonade"]:
-            if hasattr(litellm, 'api_base') and litellm.api_base is not None:
-                litellm.api_base = None
-                logger.info(f"Cleared litellm.api_base for {self.provider}")
+    def _find_base_url(self) -> Optional[str]:
+        """Get the address of a local provider."""
+        if not self.is_local:
+            return None
+        return os.getenv(f"{self.provider.upper()}_API_BASE") or PROVIDER_MODELS[self.provider]["base_url"]
     
     def get_base_url(self) -> Optional[str]:
         """Get the current base URL."""
         return self.custom_base_url
-
-    def _set_provider_api_key(self, api_key: str):
-        """Set the API key for the current provider."""
-        # Local providers don't need real API keys
-        if self.provider in ["ollama", "llamacpp", "lmstudio", "lemonade"]:
-            self._set_local_provider_config()
-            return
-        
-        env_key_map = {
-            "openai": "OPENAI_API_KEY",
-            "anthropic": "ANTHROPIC_API_KEY",
-            "google": "GEMINI_API_KEY",
-            "groq": "GROQ_API_KEY",
-            "perplexity": "PERPLEXITY_API_KEY",
-            "xai": "XAI_API_KEY"
-        }
-        
-        env_key = env_key_map.get(self.provider)
-        if env_key:
-            os.environ[env_key] = api_key
-
-    
-    def switch_provider(self, provider: str, model: Optional[str] = None) -> str:
-        """
-        Switch to a different AI provider.
-        
-        Args:
-            provider: Name of the provider to switch to
-            model: Optional specific model to use, defaults to provider's default
-            
-        Returns:
-            Status message
-        """
-        if provider.lower() not in PROVIDER_MODELS:
-            available_providers = list(PROVIDER_MODELS.keys())
-            return f"Provider {provider} not supported. Available: {available_providers}"
-        
-        old_provider = self.provider
-        self.provider = provider.lower()
-        
-        if model:
-            self.current_model = model
-        else:
-            self.current_model = self._get_default_model(self.provider)
-        
-        self._load_api_key_from_env()
-        
-        logger.info(f"Switched from {old_provider} to {self.provider} using model {self.current_model}")
-        return f"Switched to {self.provider} with model {self.current_model}"
     
     def get_model_info(self, model_name: Optional[str] = None) -> Dict[str, Any]:
         """
@@ -332,13 +196,13 @@ class LiteLLMProvider:
         try:
             model_to_use = model or self.current_model
             
-            # Add custom base URL for llamacpp, lmstudio, and lemonade
-            if self.provider in ["llamacpp", "lmstudio", "lemonade"] and self.custom_base_url:
+            if self.api_key:
+                kwargs["api_key"] = self.api_key
+            if self.is_local:
                 kwargs["api_base"] = self.custom_base_url
-                logger.info(f"Using custom base URL: {self.custom_base_url}")
             
             # Remove response_format for local providers that don't support it
-            if self.provider in ["ollama", "llamacpp", "lmstudio", "lemonade"] and "response_format" in kwargs:
+            if self.is_local and "response_format" in kwargs:
                 logger.info(f"{self.provider} detected - removing response_format parameter and adding JSON instruction to prompt")
                 kwargs.pop("response_format")
                 if messages and len(messages) > 0:
@@ -359,7 +223,7 @@ class LiteLLMProvider:
                 payload = {
                     "model": api_model,
                     "messages": messages,
-                    **{k: v for k, v in kwargs.items() if k not in ["api_base", "custom_llm_provider"]}
+                    **{k: v for k, v in kwargs.items() if k not in ["api_base", "api_key", "custom_llm_provider"]}
                 }
                 
                 logger.info(f"Direct API call to Lemonade: {url} with model {api_model}")
@@ -538,7 +402,7 @@ class LiteLLMProvider:
         """Test if an API key is valid."""
         try:
             # For all local providers, skip API key test and just test connection
-            if self.provider in ["ollama", "llamacpp", "lmstudio", "lemonade"]:
+            if self.is_local:
                 logger.info(f"Testing {self.provider} connection...")
                 test_messages = [{"role": "user", "content": "test"}]
                 response, error = self._call_litellm_completion(test_messages, model or self.current_model, max_tokens=5)
@@ -547,14 +411,9 @@ class LiteLLMProvider:
                 else:
                     return f"❌ {self.provider} connection failed: {error}"
             
-            old_key = os.environ.get(f"{self.provider.upper()}_API_KEY")
-            self._set_provider_api_key(api_key)
-            
+            candidate = LiteLLMProvider(self.provider, model or self.current_model, api_key)
             test_messages = [{"role": "user", "content": "Hello"}]
-            response, error = self._call_litellm_completion(test_messages, model, max_tokens=5)
-            
-            if old_key:
-                self._set_provider_api_key(old_key)
+            response, error = candidate._call_litellm_completion(test_messages, max_tokens=5)
             
             return "✅ API key is valid" if response else f"❌ API key test failed: {error}"
         except Exception as e:
@@ -563,7 +422,7 @@ class LiteLLMProvider:
     
     def set_api_key(self, api_key: str) -> str:
         """Set the API key for the current provider."""
-        self._set_provider_api_key(api_key)
+        self.api_key = api_key
         return self.test_api_key(api_key, self.current_model)
     
     def get_provider_name(self) -> str:
