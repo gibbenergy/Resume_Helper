@@ -197,13 +197,20 @@ Attach documents to applications:
 
 ## 7. Local AI Setup
 
+With every local AI below, you can download a model in Resume Helper: open the AI settings (gear icon), select the program, and click **Download** next to a model. When it says **In use**, you can start. The list only shows models that fit in your computer's memory. Smaller models answer faster; bigger ones usually write better. If the app says that an answer was incomplete, try a bigger model. The first answer takes longer, because the model has to be loaded.
+
+| Program | Who installs it | Cancel a download | Delete a model |
+|---|---|---|---|
+| llama.cpp | Resume Helper (Windows) | In Resume Helper | In Resume Helper |
+| Ollama | You | In Resume Helper | In Resume Helper |
+
 ### Ollama (Recommended for Beginners)
 
 1. Download from: https://ollama.com/download
 2. Install and run Ollama
-3. Download a model
-  
-4. In Resume Helper: Select **Ollama (Local)**, leave API key empty
+3. In Resume Helper: Select **Ollama (Local)** and download a model
+
+If you cancel a download, Ollama keeps the part that it already has. Click **Download** again to continue.
 
 ### llama.cpp (Easiest on Windows: nothing to install)
 
@@ -212,8 +219,6 @@ Attach documents to applications:
 3. When it says **In use**, you can start. The app starts and stops the model by itself
 
 The app downloads llama.cpp once (about 30 MB) from its GitHub page, and the models from the llama.cpp team's page on Hugging Face. Everything is stored in the `local_ai` folder. Use the bin icon to delete a model, or delete the whole folder while the app is closed.
-
-Smaller models answer faster; bigger ones usually write better. The first answer takes longer, because the model has to be loaded.
 
 **With your own llama.cpp server** (also on macOS and Linux):
 

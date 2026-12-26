@@ -272,10 +272,10 @@ class ResumeAIWorkflows:
         messages = [{"role": "user", "content": prompt}]
         
         # Set appropriate max_tokens based on provider
-        # Ollama: Lower limit for local resource constraints
+        # Ollama: Lower limit for local resource constraints, with room for a model that always thinks
         # API providers: High limit for reasoning models (GPT-5, o1, o3) that use tokens for internal reasoning
         provider = getattr(self.llm_provider, 'provider', '').lower()
-        max_tokens = 1500 if provider == 'ollama' else 25000
+        max_tokens = get_max_tokens(provider, "cover_letter") if provider == 'ollama' else 25000
         
         result = self.llm_provider.prompt_function(messages, model=model, max_tokens=max_tokens)
         

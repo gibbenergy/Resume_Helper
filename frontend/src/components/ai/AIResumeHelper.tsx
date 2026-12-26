@@ -732,7 +732,7 @@ export function AIResumeHelper() {
                     </div>
                   )}
                 </div>
-                {provider === 'llama.cpp' && <LocalModels />}
+                {['llama.cpp', 'Ollama (Local)'].includes(provider) && <LocalModels key={provider} provider={provider} />}
               </div>
             </DialogContent>
           </Dialog>

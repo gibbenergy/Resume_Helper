@@ -142,7 +142,7 @@ class TestRequests:
         ("xai", "sample-3", "xai/sample-3"),
         ("groq", "openai/sample-3", "groq/openai/sample-3"),
         ("openai", "openai/sample-3", "openai/sample-3"),
-        ("ollama", "sample:7b", "ollama/sample:7b"),
+        ("ollama", "sample:7b", "ollama_chat/sample:7b"),
         # A model of another provider must not take this provider's key to that provider
         ("anthropic", "openai/sample-3", "anthropic/openai/sample-3"),
     ])

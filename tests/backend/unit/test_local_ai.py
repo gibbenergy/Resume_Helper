@@ -14,8 +14,8 @@ import litellm
 import pytest
 import requests
 
-from backend.api.routers import local_ai as router
-from backend.core.infrastructure.providers import litellm_provider, local_ai as module, model_catalog
+from backend.core.infrastructure.providers import litellm_provider, local_ai as module, model_catalog, model_downloads
+from backend.core.infrastructure.providers.local_programs import LOCAL_PROGRAMS
 from backend.core.infrastructure.providers.litellm_provider import LiteLLMProvider
 
 GB = 1_000_000_000
@@ -85,14 +85,15 @@ def web(monkeypatch):
                                 "digest": digest, "browser_download_url": "https://example.com/program.zip"}]}
         elif url.endswith("program.zip"):
             data = page.program
-        elif url == module.MODELS_URL:
+        elif url == model_downloads.MODELS_URL:
             data = page.models
         else:
             data = [{"path": path, "size": size} for path, size in page.files[url.split("/")[-3]].items()]
         answer.raw = io.BytesIO(data if isinstance(data, bytes) else json.dumps(data).encode())
         return answer
 
-    monkeypatch.setattr(module, "_get", get)
+    for user in (module, model_downloads):
+        monkeypatch.setattr(user, "_get", get)
     return page
 
 
@@ -115,8 +116,9 @@ def local(monkeypatch, tmp_path, web):
     monkeypatch.setattr(module, "subprocess", SimpleNamespace(Popen=popen, DEVNULL=subprocess.DEVNULL, STDOUT=subprocess.STDOUT))
     local_ai = module.LocalAI(str(tmp_path / "local_ai"))
     local_ai.started = started
-    for user in (router, model_catalog, litellm_provider):
+    for user in (model_catalog, litellm_provider):
         monkeypatch.setattr(user, "local_ai", local_ai)
+    monkeypatch.setitem(LOCAL_PROGRAMS, "llamacpp", local_ai)
     yield local_ai
     local_ai.stop()
 
@@ -167,7 +169,7 @@ class TestList:
     def test_no_internet_is_explained(self, client, local, monkeypatch):
         def offline(*args, **options):
             raise requests.ConnectionError
-        monkeypatch.setattr(module, "_get", offline)
+        monkeypatch.setattr(model_downloads, "_get", offline)
         answer = client.get("/api/local-ai/models")
         assert (answer.status_code, "internet connection" in answer.json()["detail"]) == (502, True)
 
@@ -305,7 +307,6 @@ class TestAnswers:
     def test_llama_cpp_must_answer_in_json(self, ask):
         """Without this, two of three real models gave an answer that the app could not read."""
         assert ask("llamacpp")[0]["response_format"] == {"type": "json_object"}
-        assert "response_format" not in ask("lmstudio")[0]
 
     def test_own_server_is_used_when_nothing_was_downloaded(self, ask, local):
         assert ask("llamacpp")[0]["api_base"] == "http://localhost:8080/v1"

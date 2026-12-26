@@ -136,6 +136,7 @@ class AISettingsRequest(BaseModel):
 
 class LocalModelRequest(BaseModel):
     name: str
+    provider: str = "llama.cpp"
 
 
 class GeneratePDFRequest(BaseModel):

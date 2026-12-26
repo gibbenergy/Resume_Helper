@@ -63,31 +63,31 @@ export const api = {
   },
 
   // List the local models that can be downloaded
-  async getLocalModels() {
-    return fetchAPI('/api/local-ai/models');
+  async getLocalModels(provider: string) {
+    return fetchAPI(`/api/local-ai/models?provider=${encodeURIComponent(provider)}`);
   },
 
   // Download a local model, and llama.cpp first if needed
-  async startLocalDownload(name: string) {
+  async startLocalDownload(provider: string, name: string) {
     return fetchAPI('/api/local-ai/download', {
       method: 'POST',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ provider, name }),
     });
   },
 
   // See how far the download is
-  async getLocalDownload() {
-    return fetchAPI('/api/local-ai/download');
+  async getLocalDownload(provider: string) {
+    return fetchAPI(`/api/local-ai/download?provider=${encodeURIComponent(provider)}`);
   },
 
-  // Stop the download and delete its unfinished files
-  async cancelLocalDownload() {
-    return fetchAPI('/api/local-ai/download', { method: 'DELETE' });
+  // Stop the download
+  async cancelLocalDownload(provider: string) {
+    return fetchAPI(`/api/local-ai/download?provider=${encodeURIComponent(provider)}`, { method: 'DELETE' });
   },
 
   // Delete a downloaded local model
-  async deleteLocalModel(name: string) {
-    return fetchAPI(`/api/local-ai/models?name=${encodeURIComponent(name)}`, { method: 'DELETE' });
+  async deleteLocalModel(provider: string, name: string) {
+    return fetchAPI(`/api/local-ai/models?${new URLSearchParams({ provider, name })}`, { method: 'DELETE' });
   },
 
   // Get cost tracking data

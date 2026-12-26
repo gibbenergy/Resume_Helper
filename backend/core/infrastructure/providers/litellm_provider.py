@@ -21,6 +21,7 @@ from backend.core.infrastructure.config.env_loader import EnvLoader, resolve_env
 from backend.core.infrastructure.providers import cost_tracker, model_catalog
 from backend.core.infrastructure.providers.local_ai import local_ai
 from backend.core.infrastructure.providers.local_provider_config import get_base_url, is_local_provider
+from backend.core.infrastructure.providers.model_downloads import CONTEXT_SIZE
 
 load_dotenv(resolve_env_file_path())
 
@@ -29,6 +30,13 @@ logger = logging.getLogger(__name__)
 
 # Local servers ignore the key, but LiteLLM needs one
 LOCAL_API_KEY = "sk-no-key-required"
+
+# Thinking is off, because small models can think until the limit is reached, and then give no
+# answer. Every program has its own name for this. The llama.cpp of this app is started without it.
+LOCAL_OPTIONS = {
+    "ollama": {"think": False, "num_ctx": CONTEXT_SIZE},
+}
+
 
 class LiteLLMProvider:
     """
@@ -68,6 +76,10 @@ class LiteLLMProvider:
             if limit and kwargs.get("max_tokens", 0) > limit:
                 kwargs["max_tokens"] = limit
             
+            if self.provider == "ollama":
+                # Ollama's chat address keeps the thinking of a model such as gpt-oss out of the answer
+                model_to_use = model_to_use.replace("ollama/", "ollama_chat/", 1)
+            
             if self.api_key:
                 kwargs["api_key"] = self.api_key
             if self.is_local:
@@ -76,10 +88,12 @@ class LiteLLMProvider:
                 kwargs["api_base"] = local_ai.start() + "/v1"
                 kwargs["api_key"] = local_ai.key
             
-            # Remove response_format for local providers that don't support it
+            kwargs.update(LOCAL_OPTIONS.get(self.provider, {}))
+            
+            # Local models also need to be told in the prompt
             if self.is_local and "response_format" in kwargs:
                 logger.info(f"{self.provider} detected - adding JSON instruction to prompt")
-                if self.provider != "llamacpp":
+                if self.provider in ("lmstudio", "lemonade"):
                     kwargs.pop("response_format")
                 if messages and len(messages) > 0:
                     last_msg = messages[-1]["content"]

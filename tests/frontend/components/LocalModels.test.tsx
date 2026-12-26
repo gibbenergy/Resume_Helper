@@ -27,11 +27,11 @@ const startState = useAIStore.getState();
 const NAME = 'ggml-org/Small-GGUF:Q4_K_M';
 const ID = `openai/${NAME}`;
 const list = (downloaded: boolean) => ({
-  success: true, supported: true, memory_gb: 16, models: [{ id: ID, name: NAME, size: 3e9, downloaded }],
+  success: true, supported: true, program: 'llama.cpp', can_cancel: true, can_delete: true, memory_gb: 16, models: [{ id: ID, name: NAME, size: 3e9, downloaded }],
 });
 const state = (step: string, changes = {}) => ({ success: true, step, model: NAME, done: 0, total: 0, error: null, ...changes });
 const wait = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-const show = async () => { render(<LocalModels />); await wait(); };
+const show = async (provider = 'llama.cpp') => { render(<LocalModels provider={provider} />); await wait(); };
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -54,7 +54,7 @@ describe('LocalModels', () => {
     server.startLocalDownload.mockResolvedValue(state('program'));
     fireEvent.click(screen.getByRole('button', { name: 'Download' }));
     await wait();
-    expect(server.startLocalDownload).toHaveBeenCalledWith(NAME);
+    expect(server.startLocalDownload).toHaveBeenCalledWith('llama.cpp', NAME);
     expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
 
     server.getLocalDownload.mockResolvedValue(state('model', { done: 0.75e9, total: 3e9 }));
@@ -74,7 +74,7 @@ describe('LocalModels', () => {
     server.getLocalDownload.mockResolvedValue(state('model', { done: 1e9, total: 3e9 }));
     await show();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(server.cancelLocalDownload).toHaveBeenCalled();
+    expect(server.cancelLocalDownload).toHaveBeenCalledWith('llama.cpp');
     server.getLocalDownload.mockResolvedValue(state('cancelled'));
     await wait(1000);
     expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled();
@@ -103,7 +103,7 @@ describe('LocalModels', () => {
     server.getModels.mockResolvedValue({ success: true, models: [], default: null });
     fireEvent.click(screen.getByRole('button', { name: 'Delete Small' }));
     await wait();
-    expect(server.deleteLocalModel).toHaveBeenCalledWith(NAME);
+    expect(server.deleteLocalModel).toHaveBeenCalledWith('llama.cpp', NAME);
     expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
     expect(useAIStore.getState().model).toBeNull();
   });
@@ -119,7 +119,7 @@ describe('LocalModels', () => {
 
   it('shows nothing where downloads are not supported', async () => {
     server.getLocalModels.mockResolvedValue({ success: true, supported: false, models: [] });
-    const { container } = render(<LocalModels />);
+    const { container } = render(<LocalModels provider="llama.cpp" />);
     await wait();
     expect(container).toBeEmptyDOMElement();
   });
