@@ -24,6 +24,8 @@ wheels/
 # User data - contains personal information and should never be committed
 Resume_Helper/data/
 Resume_Helper/temp/
+/data/
+/backend/core/data/
 backend/data/job_description_pdfs/
 backend/core/temp/
 
