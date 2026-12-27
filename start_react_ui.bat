@@ -121,21 +121,17 @@ if not errorlevel 1 (
 )
 
 echo [2/5] Checking Python dependencies...
-if exist ".venv\Scripts\uvicorn.exe" (
-    echo Python dependencies already installed
-) else (
-    echo Installing Python dependencies with UV...
-    echo This may take a few minutes on first run...
-    uv sync --link-mode copy
-    if errorlevel 1 (
-        echo.
-        echo ERROR: Failed to install Python dependencies with UV
-        echo.
-        pause
-        exit /b 1
-    )
-    echo Python dependencies installed successfully
+REM A new version of the app can need newer packages. This does nothing if they are already there.
+echo The first run may take a few minutes...
+uv sync --link-mode copy --inexact
+if errorlevel 1 (
+    echo.
+    echo ERROR: Failed to install Python dependencies with UV
+    echo.
+    pause
+    exit /b 1
 )
+echo Python dependencies ready
 echo.
 
 echo [3/5] Checking Playwright browsers...
