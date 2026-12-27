@@ -7,7 +7,7 @@
 
 [![License: BSL 1.1](https://img.shields.io/badge/License-BSL%201.1-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![Tests](https://img.shields.io/badge/tests-198%20passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/tests-574%20passed-brightgreen.svg)]()
 
 [Usage Guide](USAGE_GUIDE.md) | [Changelog](CHANGELOG.md) | [License](LICENSE)
 
@@ -144,7 +144,7 @@ For manual setup and configuration options, see [Usage Guide](USAGE_GUIDE.md).
 | Frontend | React 18, TypeScript, Vite, Zustand, Tailwind CSS, Radix UI |
 | Backend | FastAPI, SQLAlchemy, LiteLLM, Playwright |
 | Database | SQLite (local, portable) |
-| Testing | Vitest (frontend), Pytest (backend) - 198 automated tests |
+| Testing | Vitest (frontend), Pytest (backend) - 574 automated tests |
 
 ---
 
@@ -154,6 +154,7 @@ See [CHANGELOG.md](CHANGELOG.md) for detailed release notes.
 
 | Version | Highlights |
 |---------|------------|
+| v3.2.0 | Local AI models downloaded in the app, privacy and saving fixes, 574 automated tests |
 | v3.1.0 | Beta fixes, 198 automated tests, CI integration |
 | v3.0.0 | React + TypeScript frontend rewrite |
 | v2.0.0 | CLEAN architecture, LiteLLM multi-provider support |
