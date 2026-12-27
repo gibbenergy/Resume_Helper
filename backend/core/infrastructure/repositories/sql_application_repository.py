@@ -5,12 +5,11 @@ Replaces JSON file storage with SQLite database.
 """
 
 import logging
-import os
-import shutil
 import hashlib
 from typing import Dict, Any, List, Optional
 from datetime import datetime
 
+from backend.core.infrastructure.repositories.application_files import delete_application_files
 from backend.core.infrastructure.repositories.db import Application, Document, Settings, init_database, get_default_settings
 from backend.core.infrastructure.frameworks.response_types import StandardResponse
 from backend.core.utils.constants import ErrorMessages
@@ -201,16 +200,16 @@ class SQLApplicationRepository:
                     operation="delete_application"
                 )
             
-            # Delete physical files from disk
-            base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-            docs_dir = os.path.join(base_dir, "data", "documents", app_id)
-            
-            if os.path.exists(docs_dir):
-                try:
-                    shutil.rmtree(docs_dir)
-                    logger.info(f"Deleted documents folder: {docs_dir}")
-                except Exception as e:
-                    logger.warning(f"Could not delete documents folder {docs_dir}: {e}")
+            # Delete physical files first. If one is in use, keep the application
+            # so the user can try again instead of leaving files behind unseen.
+            try:
+                delete_application_files(app_id)
+            except OSError as e:
+                logger.warning(f"Could not delete files of application {app_id}: {type(e).__name__}")
+                return StandardResponse.error_response(
+                    error="Could not delete this application's files. Close any that are open in another program, then try again.",
+                    operation="delete_application"
+                )
             
             # Delete from database (CASCADE will handle documents table)
             session.delete(app)

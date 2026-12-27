@@ -39,6 +39,19 @@ export const api = {
     });
   },
 
+  // Get the chosen provider and model, and whether a key is saved
+  async getAISettings() {
+    return fetchAPI('/api/ai/settings');
+  },
+
+  // Switch to a provider and model, and remember them
+  async saveAISettings(provider: string, model: string | null) {
+    return fetchAPI('/api/ai/settings', {
+      method: 'POST',
+      body: JSON.stringify({ provider, model }),
+    });
+  },
+
   // Get available providers
   async getProviders() {
     return fetchAPI('/api/ai/providers');
@@ -47,6 +60,34 @@ export const api = {
   // Get models for a provider
   async getModels(provider: string) {
     return fetchAPI(`/api/ai/models?provider=${encodeURIComponent(provider)}`);
+  },
+
+  // List the local models that can be downloaded
+  async getLocalModels(provider: string) {
+    return fetchAPI(`/api/local-ai/models?provider=${encodeURIComponent(provider)}`);
+  },
+
+  // Download a local model, and llama.cpp first if needed
+  async startLocalDownload(provider: string, name: string) {
+    return fetchAPI('/api/local-ai/download', {
+      method: 'POST',
+      body: JSON.stringify({ provider, name }),
+    });
+  },
+
+  // See how far the download is
+  async getLocalDownload(provider: string) {
+    return fetchAPI(`/api/local-ai/download?provider=${encodeURIComponent(provider)}`);
+  },
+
+  // Stop the download
+  async cancelLocalDownload(provider: string) {
+    return fetchAPI(`/api/local-ai/download?provider=${encodeURIComponent(provider)}`, { method: 'DELETE' });
+  },
+
+  // Delete a downloaded local model
+  async deleteLocalModel(provider: string, name: string) {
+    return fetchAPI(`/api/local-ai/models?${new URLSearchParams({ provider, name })}`, { method: 'DELETE' });
   },
 
   // Get cost tracking data

@@ -477,13 +477,13 @@
                                     {% if role.achievements is string %}
                                         {% for achievement in role.achievements.split('\n') %}
                                             {% if achievement.strip() %}
-                                                <li>{{ achievement.strip('- ').strip() }}</li>
+                                                <li>{{ achievement.strip().removeprefix('- ') }}</li>
                                             {% endif %}
                                         {% endfor %}
                                     {% else %}
                                         {% for achievement in role.achievements %}
                                             {% if achievement.strip() %}
-                                                <li>{{ achievement.strip('- ').strip() }}</li>
+                                                <li>{{ achievement.strip().removeprefix('- ') }}</li>
                                             {% endif %}
                                         {% endfor %}
                                     {% endif %}
@@ -504,13 +504,13 @@
                                     {% if work.achievements is string %}
                                         {% for achievement in work.achievements.split('\n') %}
                                             {% if achievement.strip() %}
-                                                <li>{{ achievement.strip('- ').strip() }}</li>
+                                                <li>{{ achievement.strip().removeprefix('- ') }}</li>
                                             {% endif %}
                                         {% endfor %}
                                     {% else %}
                                         {% for achievement in work.achievements %}
                                             {% if achievement.strip() %}
-                                                <li>{{ achievement.strip('- ').strip() }}</li>
+                                                <li>{{ achievement.strip().removeprefix('- ') }}</li>
                                             {% endif %}
                                         {% endfor %}
                                     {% endif %}

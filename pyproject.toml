@@ -1,6 +1,6 @@
 [project]
 name = "resume-helper"
-version = "3.1.0"
+version = "3.2.0"
 description = "AI-powered resume builder with multi-provider LLM support"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -19,9 +19,6 @@ dependencies = [
     # Document Processing
     "python-docx>=1.1.0",
     
-    # Data Processing
-    "pandas>=2.2.0",
-    
     # HTTP Requests
     "requests>=2.31.0",
     
@@ -35,7 +32,7 @@ dependencies = [
     "markdown2>=2.5.3",
     
     # Unified LLM Interface
-    "litellm>=1.40.0",
+    "litellm>=1.115.1",
     
     # File Type Detection
     "python-magic>=0.4.27",

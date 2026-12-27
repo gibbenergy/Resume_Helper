@@ -1,5 +1,4 @@
-import { useState, useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import { useState } from 'react';
 import { useResumeStore } from '@/stores/resumeStore';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,7 +22,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/use-toast';
-import { useProfileSave } from '@/lib/useProfileSave';
+import { useEntryForm, useKeptState } from '@/lib/useEntryForm';
 import { Pagination } from '@/components/ui/pagination';
 import { Layers, RotateCcw, Trash2, Plus, Pencil, Save, ChevronUp, ChevronDown } from 'lucide-react';
 
@@ -51,84 +50,52 @@ interface OtherItem {
   url: string;
 }
 
+const EMPTY: OtherItem = {
+  title: '',
+  organization: '',
+  date: '',
+  location: '',
+  description: '',
+  url: '',
+};
+
 export function OthersForm() {
   const { resumeData, updateOthers, moveOthersItemUp, moveOthersItemDown } = useResumeStore();
   const { toast } = useToast();
-  const { saveProfile } = useProfileSave();
-  const [selectedSection, setSelectedSection] = useState<string>(COMMON_SECTIONS[0]);
-  const [customSectionName, setCustomSectionName] = useState('');
-  const [showCustomInput, setShowCustomInput] = useState(false);
-  const [editingItem, setEditingItem] = useState<{ sectionName: string; index: number } | null>(null);
+  const [selectedSection, setSelectedSection] = useKeptState('others-section', COMMON_SECTIONS[0]);
+  const [customSectionName, setCustomSectionName] = useKeptState('others-new-section', '');
+  const [showCustomInput, setShowCustomInput] = useKeptState('others-new-section-open', false);
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage] = useState(10); // Pagination appears when total items > 10
   const [showClearDialog, setShowClearDialog] = useState(false);
   
-  const { register, handleSubmit, reset } = useForm<OtherItem>({
-    defaultValues: {
-      title: '',
-      organization: '',
-      date: '',
-      location: '',
-      description: '',
-      url: '',
-    },
-  });
+  const sectionName = showCustomInput && customSectionName ? customSectionName : selectedSection;
+  const sectionOf = (item: OtherItem | null) =>
+    Object.keys(resumeData.others || {}).find((name) => item && resumeData.others?.[name]?.includes?.(item));
 
-  // Populate form when editing
-  useEffect(() => {
-    if (editingItem) {
-      const sectionName = editingItem.sectionName;
-      const index = editingItem.index;
-      const currentSections = resumeData.others || {};
-      const sectionItems = currentSections[sectionName] || [];
-      const item = sectionItems[index];
-      
-      if (item) {
-        reset({
-          title: item.title || '',
-          organization: item.organization || '',
-          date: item.date || '',
-          location: item.location || '',
-          description: item.description || '',
-          url: item.url || '',
-        });
-        setSelectedSection(sectionName);
-        setShowCustomInput(false);
-      }
-    }
-  }, [editingItem, resumeData.others, reset]);
-
-  const onSubmit = (data: OtherItem) => {
-    const sectionName = showCustomInput && customSectionName ? customSectionName : selectedSection;
+  const { register, submit, save, edit, close, editing, isDirty } = useEntryForm<OtherItem>('others', EMPTY, (data, editing) => {
     const currentSections = resumeData.others || {};
     const sectionItems = currentSections[sectionName] || [];
-    
-    if (editingItem && editingItem.sectionName === sectionName) {
-      // Update existing item
-      const updated = [...sectionItems];
-      updated[editingItem.index] = data;
+    const oldSection = sectionOf(editing);
+
+    if (oldSection === sectionName) {
       updateOthers({
         ...currentSections,
-        [sectionName]: updated,
+        [sectionName]: sectionItems.map((item: OtherItem) => (item === editing ? data : item)),
       });
-      toast({
-        title: 'Item updated',
-        description: `${data.title || 'Item'} has been updated in ${sectionName}.`,
-      });
-      setEditingItem(null);
     } else {
-      // Add new item
       updateOthers({
         ...currentSections,
         [sectionName]: [...sectionItems, data],
-      });
-      toast({
-        title: 'Item added',
-        description: `${data.title || 'Item'} has been added to ${sectionName}.`,
+        // Another section was chosen for an existing item: move it, do not copy it
+        ...(oldSection && { [oldSection]: currentSections[oldSection].filter((item: OtherItem) => item !== editing) }),
       });
     }
-    reset();
-  };
+    toast({
+      title: oldSection ? 'Item updated' : 'Item added',
+      description: `${data.title || 'Item'} has been ${oldSection ? 'updated in' : 'added to'} ${sectionName}.`,
+    });
+  });
 
   const removeItem = (sectionName: string, index: number) => {
     const currentSections = resumeData.others || {};
@@ -136,15 +103,8 @@ export function OthersForm() {
     const item = sectionItems[index];
     const updated = sectionItems.filter((_: any, i: number) => i !== index);
     
-    // Clear editing state if the removed item was being edited
-    if (editingItem && editingItem.sectionName === sectionName && editingItem.index === index) {
-      setEditingItem(null);
-      reset();
-    } else if (editingItem && editingItem.sectionName === sectionName && editingItem.index > index) {
-      // Adjust index if an item before the edited item was removed
-      setEditingItem({ ...editingItem, index: editingItem.index - 1 });
-    }
-    
+    if (item === editing) close();
+
     // Reset to page 1 if current page would be empty after deletion
     const allItems = Object.values({ ...currentSections, [sectionName]: updated }).flat();
     const totalItems = allItems.length;
@@ -167,7 +127,9 @@ export function OthersForm() {
   };
 
   const handleEdit = (sectionName: string, index: number) => {
-    setEditingItem({ sectionName, index });
+    edit(resumeData.others?.[sectionName][index]);
+    setSelectedSection(sectionName);
+    setShowCustomInput(false);
     const formElement = document.getElementById('others-form');
     if (formElement) {
       formElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -200,8 +162,7 @@ export function OthersForm() {
 
   const confirmClear = () => {
     updateOthers({});
-    reset();
-    setEditingItem(null);
+    close();
     setShowClearDialog(false);
     toast({
       title: 'Others cleared',
@@ -231,14 +192,14 @@ export function OthersForm() {
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
-                <p>{editingItem !== null ? 'Update entry' : 'Add to History'}</p>
+                <p>{editing ? 'Update entry' : 'Add to History'}</p>
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
         </div>
       </CardHeader>
       <CardContent className="space-y-6">
-        <form id="others-form" onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <form id="others-form" onSubmit={submit} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="section" className="text-xs font-semibold text-muted-foreground">
               Select Section
@@ -314,7 +275,7 @@ export function OthersForm() {
           <div className="flex justify-center gap-2 pt-4">
             <Button 
               type="button"
-              onClick={saveProfile}
+              onClick={(event) => save(event, isDirty || (editing !== null && sectionOf(editing) !== sectionName))}
             >
               <Save className="mr-2 h-4 w-4" />
               Save

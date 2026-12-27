@@ -120,9 +120,10 @@ if not errorlevel 1 (
     echo.
 )
 
-echo [2/5] Installing Python dependencies with UV...
-echo This may take a few minutes on first run...
-uv sync --link-mode copy
+echo [2/5] Checking Python dependencies...
+REM A new version of the app can need newer packages. This does nothing if they are already there.
+echo The first run may take a few minutes...
+uv sync --link-mode copy --inexact
 if errorlevel 1 (
     echo.
     echo ERROR: Failed to install Python dependencies with UV
@@ -130,12 +131,13 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-echo Python dependencies installed successfully
+echo Python dependencies ready
 echo.
 
-echo [3/5] Ensuring Playwright browsers are installed...
-echo This may take a few minutes on first run (downloading ~150MB)...
-uv run playwright install chromium
+echo [3/5] Checking Playwright browsers...
+REM Playwright needs one exact browser version. This does nothing if it is already there.
+echo The first run may take a few minutes (downloading ~150MB)...
+.venv\Scripts\python.exe -m playwright install chromium
 if errorlevel 1 (
     echo.
     echo ERROR: Failed to install Playwright browsers
@@ -144,7 +146,7 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-echo Playwright browsers installed successfully
+echo Playwright browsers ready
 echo.
 
 echo [4/5] Checking Node.js dependencies...

@@ -1,5 +1,4 @@
-import { useState, useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import { useState } from 'react';
 import { useResumeStore } from '@/stores/resumeStore';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,64 +14,43 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/use-toast';
-import { useProfileSave } from '@/lib/useProfileSave';
+import { useEntryForm } from '@/lib/useEntryForm';
 import type { CertificationEntry } from '@/lib/types';
 import { Award, RotateCcw, Trash2, Plus, Pencil, Save, ChevronUp, ChevronDown } from 'lucide-react';
+
+const EMPTY = {
+  name: '',
+  issuer: '',
+  date_obtained: '',
+  credential_id: '',
+  url: '',
+};
 
 export function CertificationsForm() {
   const { resumeData, addCertification, removeCertification, clearCertifications, updateCertification, moveCertificationUp, moveCertificationDown } = useResumeStore();
   const { toast } = useToast();
-  const { saveProfile } = useProfileSave();
-  const { register, handleSubmit, reset } = useForm<CertificationEntry>({
-    defaultValues: {
-      name: '',
-      issuer: '',
-      date_obtained: '',
-      credential_id: '',
-      url: '',
-    },
-  });
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [showClearDialog, setShowClearDialog] = useState(false);
-
-  // Populate form when editing
-  useEffect(() => {
-    if (selectedIndex !== null && resumeData.certifications?.[selectedIndex]) {
-      const cert = resumeData.certifications[selectedIndex];
-      reset({
-        name: cert.name || '',
-        issuer: cert.issuer || '',
-        date_obtained: cert.date_obtained || '',
-        credential_id: cert.credential_id || '',
-        url: cert.url || '',
-      });
-    }
-  }, [selectedIndex, resumeData.certifications, reset]);
-
-  const onSubmit = (data: CertificationEntry) => {
-    if (selectedIndex !== null) {
-      // Update existing entry
-      updateCertification(selectedIndex, data);
+  const { register, submit, save, edit, close, editing } = useEntryForm<CertificationEntry>('certifications', EMPTY, (data, editing) => {
+    const index = editing ? resumeData.certifications.indexOf(editing) : -1;
+    if (index >= 0) {
+      updateCertification(index, data);
       toast({
         title: 'Certification updated',
         description: `${data.name} has been updated.`,
       });
-      setSelectedIndex(null);
     } else {
-      // Add new entry
       addCertification(data);
       toast({
         title: 'Certification added',
         description: `${data.name} has been added to your resume.`,
       });
     }
-    reset();
-  };
+  });
 
   const handleRemove = (index: number) => {
     const cert = resumeData.certifications?.[index];
     removeCertification(index);
-    if (selectedIndex === index) setSelectedIndex(null);
+    if (cert === editing) close();
     toast({
       title: 'Certification removed',
       description: cert ? `${cert.name} has been removed.` : 'Certification entry removed.',
@@ -83,6 +61,7 @@ export function CertificationsForm() {
   const handleClearAll = () => {
     const count = resumeData.certifications?.length || 0;
     clearCertifications();
+    if (editing) close();
     toast({
       title: 'All certifications cleared',
       description: `${count} certification ${count === 1 ? 'entry' : 'entries'} removed.`,
@@ -91,7 +70,7 @@ export function CertificationsForm() {
   };
 
   const handleEdit = (index: number) => {
-    setSelectedIndex(index);
+    edit(resumeData.certifications[index]);
     const formElement = document.getElementById('certifications-form');
     if (formElement) {
       formElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -104,8 +83,7 @@ export function CertificationsForm() {
 
   const confirmClear = () => {
     clearCertifications();
-    reset();
-    setSelectedIndex(null);
+    close();
     setShowClearDialog(false);
     toast({
       title: 'Certifications cleared',
@@ -136,14 +114,14 @@ export function CertificationsForm() {
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
-                <p>{selectedIndex !== null ? 'Update entry' : 'Add to History'}</p>
+                <p>{editing ? 'Update entry' : 'Add to History'}</p>
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
         </div>
       </CardHeader>
       <CardContent className="space-y-6">
-        <form id="certifications-form" onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <form id="certifications-form" onSubmit={submit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="name" className="text-xs font-semibold text-muted-foreground">
@@ -189,7 +167,7 @@ export function CertificationsForm() {
           <div className="flex justify-center gap-2 pt-4">
             <Button 
               type="button"
-              onClick={saveProfile}
+              onClick={save}
             >
               <Save className="mr-2 h-4 w-4" />
               Save

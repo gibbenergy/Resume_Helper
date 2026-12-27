@@ -16,7 +16,11 @@ interface ResumeStore {
   // Active profile name (for saving to custom profile names)
   activeProfileName: string | null;
 
+  // Text that is typed in a form but not saved yet, so it survives opening another tab
+  unfinished: Record<string, unknown>;
+
   // Actions
+  keepUnfinished: (name: string, value: unknown) => void;
   setActiveProfileName: (name: string | null) => void;
   updatePersonalInfo: (info: Partial<PersonalInfo>) => void;
   addEducation: (education: EducationEntry) => void;
@@ -75,6 +79,9 @@ const initialResumeData: ResumeData = {
 export const useResumeStore = create<ResumeStore>((set) => ({
   resumeData: initialResumeData,
   activeProfileName: null,
+  unfinished: {},
+
+  keepUnfinished: (name, value) => set((state) => ({ unfinished: { ...state.unfinished, [name]: value } })),
 
   setActiveProfileName: (name) => set({ activeProfileName: name }),
 
@@ -350,7 +357,7 @@ export const useResumeStore = create<ResumeStore>((set) => ({
     set((state) => ({
       resumeData: {
         ...state.resumeData,
-        others: { ...state.resumeData.others, ...others },
+        others,
       },
     })),
 
@@ -395,6 +402,7 @@ export const useResumeStore = create<ResumeStore>((set) => ({
         certifications: Array.isArray(data.certifications) ? data.certifications : [],
         others: data.others || {},
       },
+      unfinished: {}, // It belonged to the previous resume
     });
   },
 
@@ -402,6 +410,7 @@ export const useResumeStore = create<ResumeStore>((set) => ({
     set({
       resumeData: initialResumeData,
       activeProfileName: null,
+      unfinished: {},
     }),
 }));
 

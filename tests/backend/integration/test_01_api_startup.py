@@ -40,26 +40,24 @@ class Test01_ApplicationStartup:
 class Test02_CORSConfiguration:
     """Test CORS middleware configuration."""
 
-    def test_2_1_cors_headers_present(self, client: TestClient):
-        """Test 2.1: CORS headers are present in response."""
+    def test_2_1_app_may_ask_before_sending(self, client: TestClient):
+        """Test 2.1: The browser's check before a change succeeds for the app."""
         response = client.options(
-            "/",
+            "/api/applications",
             headers={
-                "Origin": "http://localhost:5173",
-                "Access-Control-Request-Method": "GET"
+                "Origin": "http://localhost:5174",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
             }
         )
-        # CORS middleware should allow requests
-        assert response.status_code in [200, 204, 405]
-
-    def test_2_2_cors_allows_all_origins(self, client: TestClient):
-        """Test 2.2: CORS allows all origins (development mode)."""
-        response = client.get(
-            "/",
-            headers={"Origin": "http://localhost:5173"}
-        )
-        # Should allow the request
         assert response.status_code == 200
+        assert response.headers["access-control-allow-origin"] == "http://localhost:5174"
+
+    def test_2_2_app_may_read_replies(self, client: TestClient):
+        """Test 2.2: The app's own address can read replies."""
+        response = client.get("/", headers={"Origin": "http://localhost:5174"})
+        assert response.status_code == 200
+        assert response.headers["access-control-allow-origin"] == "http://localhost:5174"
 
 
 class Test03_RouterRegistration:

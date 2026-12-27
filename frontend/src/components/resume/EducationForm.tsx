@@ -1,5 +1,4 @@
-import { useState, useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import { useState } from 'react';
 import { useResumeStore } from '@/stores/resumeStore';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,68 +15,45 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/use-toast';
-import { useProfileSave } from '@/lib/useProfileSave';
+import { useEntryForm } from '@/lib/useEntryForm';
 import type { EducationEntry } from '@/lib/types';
 import { GraduationCap, RotateCcw, Trash2, Plus, Pencil, Save, ChevronUp, ChevronDown } from 'lucide-react';
+
+const EMPTY = {
+  institution: '',
+  degree: '',
+  field_of_study: '',
+  gpa: '',
+  start_date: '',
+  end_date: '',
+  description: '',
+};
 
 export function EducationForm() {
   const { resumeData, addEducation, removeEducation, clearEducation, updateEducation, moveEducationUp, moveEducationDown } = useResumeStore();
   const { toast } = useToast();
-  const { saveProfile } = useProfileSave();
-  const { register, handleSubmit, reset } = useForm<EducationEntry>({
-    defaultValues: {
-      institution: '',
-      degree: '',
-      field_of_study: '',
-      gpa: '',
-      start_date: '',
-      end_date: '',
-      description: '',
-    },
-  });
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [showClearDialog, setShowClearDialog] = useState(false);
-
-  // Populate form when editing
-  useEffect(() => {
-    if (selectedIndex !== null && resumeData.education?.[selectedIndex]) {
-      const education = resumeData.education[selectedIndex];
-      reset({
-        institution: education.institution || '',
-        degree: education.degree || '',
-        field_of_study: education.field_of_study || '',
-        gpa: education.gpa || '',
-        start_date: education.start_date || '',
-        end_date: education.end_date || '',
-        description: education.description || '',
-      });
-    }
-  }, [selectedIndex, resumeData.education, reset]);
-
-  const onSubmit = (data: EducationEntry) => {
-    if (selectedIndex !== null) {
-      // Update existing entry
-      updateEducation(selectedIndex, data);
+  const { register, submit, save, edit, close, editing } = useEntryForm<EducationEntry>('education', EMPTY, (data, editing) => {
+    const index = editing ? resumeData.education.indexOf(editing) : -1;
+    if (index >= 0) {
+      updateEducation(index, data);
       toast({
         title: 'Education updated',
         description: `${data.degree} from ${data.institution} has been updated.`,
       });
-      setSelectedIndex(null);
     } else {
-      // Add new entry
       addEducation(data);
       toast({
         title: 'Education added',
         description: `${data.degree} from ${data.institution} has been added to your resume.`,
       });
     }
-    reset();
-  };
+  });
 
   const handleRemove = (index: number) => {
     const education = resumeData.education?.[index];
     removeEducation(index);
-    if (selectedIndex === index) setSelectedIndex(null);
+    if (education === editing) close();
     toast({
       title: 'Education removed',
       description: education ? `${education.degree} from ${education.institution} has been removed.` : 'Education entry removed.',
@@ -88,6 +64,7 @@ export function EducationForm() {
   const handleClearAll = () => {
     const count = resumeData.education?.length || 0;
     clearEducation();
+    if (editing) close();
     toast({
       title: 'All education cleared',
       description: `${count} education ${count === 1 ? 'entry' : 'entries'} removed.`,
@@ -96,7 +73,7 @@ export function EducationForm() {
   };
 
   const handleEdit = (index: number) => {
-    setSelectedIndex(index);
+    edit(resumeData.education[index]);
     // Scroll to form if needed
     const formElement = document.getElementById('education-form');
     if (formElement) {
@@ -110,8 +87,7 @@ export function EducationForm() {
 
   const confirmClear = () => {
     clearEducation();
-    reset();
-    setSelectedIndex(null);
+    close();
     setShowClearDialog(false);
     toast({
       title: 'Education cleared',
@@ -149,7 +125,7 @@ export function EducationForm() {
         </div>
       </CardHeader>
       <CardContent className="space-y-6">
-        <form id="education-form" onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <form id="education-form" onSubmit={submit} className="space-y-4">
           {/* Row 1: Institution (2/3) + Degree (1/3) */}
           <div className="grid grid-cols-3 gap-4">
             <div className="col-span-2 space-y-2">
@@ -236,7 +212,7 @@ export function EducationForm() {
           <div className="flex justify-center gap-2 pt-4">
             <Button 
               type="button"
-              onClick={saveProfile}
+              onClick={save}
             >
               <Save className="mr-2 h-4 w-4" />
               Save

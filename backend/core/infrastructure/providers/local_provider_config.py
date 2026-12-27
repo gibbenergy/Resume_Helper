@@ -3,11 +3,12 @@ Local Provider Configuration
 Centralized settings for local AI providers (Ollama, llama.cpp, LM Studio, etc.)
 """
 
+import os
+
 # Local provider settings - consistent across all local AI providers
 LOCAL_PROVIDER_CONFIG = {
     "ollama": {
         "base_url": "http://localhost:11434",
-        "default_model": "ollama/gpt-oss:latest",
         "requires_api_key": False,
         "max_tokens": {
             "job_analysis": 8192,      # Increased for comprehensive JSON analysis
@@ -21,7 +22,6 @@ LOCAL_PROVIDER_CONFIG = {
     },
     "llamacpp": {
         "base_url": "http://localhost:8080/v1",
-        "default_model": "openai/local-model",
         "requires_api_key": False,
         "max_tokens": {
             "job_analysis": 8192,
@@ -35,7 +35,6 @@ LOCAL_PROVIDER_CONFIG = {
     },
     "lmstudio": {
         "base_url": "http://localhost:1234/v1",
-        "default_model": "openai/local-model",
         "requires_api_key": False,
         "max_tokens": {
             "job_analysis": 8192,
@@ -48,8 +47,7 @@ LOCAL_PROVIDER_CONFIG = {
         "timeout": 600
     },
     "lemonade": {
-        "base_url": "http://localhost:8000/api/v1",
-        "default_model": "openai/local-model",
+        "base_url": "http://localhost:13305/api/v1",
         "requires_api_key": False,
         "max_tokens": {
             "job_analysis": 8192,
@@ -63,41 +61,27 @@ LOCAL_PROVIDER_CONFIG = {
     }
 }
 
+# Current models spend part of this limit on thinking before they answer.
+# It is only an upper limit: unused tokens cost nothing.
+THINKING_MODEL_TOKENS = {"default": 25000}
+
 # Cloud provider settings for comparison
 CLOUD_PROVIDER_CONFIG = {
     "openai": {
         "requires_api_key": True,
-        "max_tokens": {
-            "job_analysis": 8192,      # High limit for reasoning models
-            "cover_letter": 4096,
-            "resume_tailoring": 6144,
-            "suggestions": 4096,
-            "default": 4096
-        },
+        "max_tokens": THINKING_MODEL_TOKENS,
         "temperature": 0.8,
         "timeout": 120
     },
     "anthropic": {
         "requires_api_key": True,
-        "max_tokens": {
-            "job_analysis": 8192,
-            "cover_letter": 4096,
-            "resume_tailoring": 6144,
-            "suggestions": 4096,
-            "default": 4096
-        },
+        "max_tokens": THINKING_MODEL_TOKENS,
         "temperature": 0.8,
         "timeout": 120
     },
     "google": {
         "requires_api_key": True,
-        "max_tokens": {
-            "job_analysis": 8192,
-            "cover_letter": 4096,
-            "resume_tailoring": 6144,
-            "suggestions": 4096,
-            "default": 4096
-        },
+        "max_tokens": THINKING_MODEL_TOKENS,
         "temperature": 0.8,
         "timeout": 120
     },
@@ -127,13 +111,7 @@ CLOUD_PROVIDER_CONFIG = {
     },
     "xai": {
         "requires_api_key": True,
-        "max_tokens": {
-            "job_analysis": 8192,
-            "cover_letter": 4096,
-            "resume_tailoring": 6144,
-            "suggestions": 4096,
-            "default": 4096
-        },
+        "max_tokens": THINKING_MODEL_TOKENS,
         "temperature": 0.8,
         "timeout": 120
     }
@@ -174,7 +152,7 @@ def requires_api_key(provider: str) -> bool:
 def get_base_url(provider: str) -> str:
     """Get the base URL for a local provider."""
     config = get_provider_config(provider)
-    return config.get("base_url", "")
+    return os.getenv(f"{provider.upper()}_API_BASE") or config.get("base_url", "")
 
 
 def get_timeout(provider: str) -> int:

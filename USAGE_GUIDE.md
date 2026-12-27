@@ -44,7 +44,7 @@ Terminal 1 (Backend):
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-uvicorn backend.api.main:app --host 0.0.0.0 --port 5000
+uvicorn backend.api.main:app --host 127.0.0.1 --port 5000
 ```
 
 Terminal 2 (Frontend):
@@ -54,7 +54,7 @@ npm install
 npm run dev
 ```
 
-Access the app at: `http://localhost:5173`
+Access the app at: `http://localhost:5174`
 
 ---
 
@@ -197,49 +197,57 @@ Attach documents to applications:
 
 ## 7. Local AI Setup
 
+With every local AI below, you can download a model in Resume Helper: open the AI settings (gear icon), select the program, and click **Download** next to a model. When it says **In use**, you can start. The list only shows models that fit in your computer's memory. Smaller models answer faster; bigger ones usually write better. If the app says that an answer was incomplete, try a bigger model. The first answer takes longer, because the model has to be loaded.
+
+| Program | Who installs it | Cancel a download | Delete a model |
+|---|---|---|---|
+| llama.cpp | Resume Helper (Windows) | In Resume Helper | In Resume Helper |
+| Ollama | You | In Resume Helper | In Resume Helper |
+| LM Studio | You | In LM Studio | In LM Studio |
+| Lemonade | You | In Resume Helper | In Resume Helper |
+
 ### Ollama (Recommended for Beginners)
 
 1. Download from: https://ollama.com/download
 2. Install and run Ollama
-3. Download a model
-  
-4. In Resume Helper: Select **Ollama (Local)**, leave API key empty
+3. In Resume Helper: Select **Ollama (Local)** and download a model
 
-### llama.cpp (High Performance)
+If you cancel a download, Ollama keeps the part that it already has. Click **Download** again to continue.
 
-1. Download from: https://github.com/ggerganov/llama.cpp/releases
+### llama.cpp (Easiest on Windows: nothing to install)
+
+1. In Resume Helper, open the AI settings (gear icon) and select **llama.cpp**
+2. Click **Download** next to a model. The list only shows models that fit in your computer's memory
+3. When it says **In use**, you can start. The app starts and stops the model by itself
+
+The app downloads llama.cpp once (about 30 MB) from its GitHub page, and the models from the llama.cpp team's page on Hugging Face. Everything is stored in the `local_ai` folder. Use the bin icon to delete a model, or delete the whole folder while the app is closed.
+
+**With your own llama.cpp server** (also on macOS and Linux):
+
+1. Download from: https://github.com/ggml-org/llama.cpp/releases
 2. Download a GGUF model from HuggingFace
 3. Start the server:
    ```bash
    llama-server -m model.gguf --port 8080
    ```
-4. In Resume Helper: Select **llama.cpp**, use `http://localhost:8080/v1`
+4. In Resume Helper: Select **llama.cpp**. It uses `http://localhost:8080/v1`, unless you downloaded a model in the app. To always use your own server, add `LLAMACPP_API_BASE=http://localhost:8080/v1` to the `.env` file
 
 ### LM Studio (User-Friendly GUI)
 
 1. Download from: https://lmstudio.ai/
 2. Install and open LM Studio
-3. Download a model from the Discover tab
-4. Go to **Local Server** tab, start server
-5. In Resume Helper: Select **LM Studio**, use `http://localhost:1234/v1`
+3. Start its local server. It uses `http://localhost:1234/v1`
+4. In Resume Helper: Select **LM Studio** and download a model
+
+If the app says that your texts are too long, load the model in LM Studio with a context length of 16384 or more.
 
 ### Lemonade (AMD GPU / Advanced)
 
 Lemonade is an LLM server optimized for AMD GPUs with advanced features.
 
-1. Install Lemonade:
-   ```bash
-   pip install lemonade-server
-   ```
-
-2. Start the server:
-   ```bash
-   lemonade-server serve --ctx-size 8192
-   ```
-   
-   **Important:** Use `--ctx-size 8192` or higher for job analysis (default 4096 may be too small).
-
-3. In Resume Helper: Select **Lemonade**, use `http://localhost:8000/api/v1`
+1. Download from: https://lemonade-server.ai/
+2. Install and start Lemonade. It uses `http://localhost:13305`
+3. In Resume Helper: Select **Lemonade** and download a model
 
 **Features:**
 - AMD GPU optimization (ROCm)
@@ -247,10 +255,12 @@ Lemonade is an LLM server optimized for AMD GPUs with advanced features.
 - OpenAI-compatible API
 
 **Troubleshooting:**
-- If you see "context size exceeded" error, restart with larger context:
+- If the app says that your texts are too long, give the model more room, and try again:
   ```bash
-  lemonade-server serve --ctx-size 16384
+  lemonade config set ctx_size=16384
+  lemonade unload
   ```
+- Versions before 10.1 use port 8000. Update Lemonade, or add `LEMONADE_API_BASE=http://localhost:8000/api/v1` to the `.env` file
 
 ---
 

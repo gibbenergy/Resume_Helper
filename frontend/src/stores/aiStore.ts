@@ -9,15 +9,19 @@ import type {
 import { api } from '@/lib/api';
 import { formatAnalysisAsMarkdown, formatSuggestionsContent } from '@/lib/utils';
 
+// These run on this computer and need no API key
+export const LOCAL_PROVIDERS = ['Ollama (Local)', 'llama.cpp', 'LM Studio', 'Lemonade'];
+
 interface AIStore {
   // Provider configuration
   provider: string;
   model: string | null;
-  apiKey: string;
+  apiKey: string; // Only what is being typed; a saved key never leaves the backend
+  hasSavedKey: boolean;
   availableProviders: string[];
   availableModels: string[];
   
-  // Cost tracking
+  // Estimated AI cost since the app was started
   totalCost: number;
   costDisplay: string;
   
@@ -70,11 +74,13 @@ interface AIStore {
   
   // Actions
   setProvider: (provider: string) => Promise<void>;
-  setModel: (model: string) => void;
+  setModel: (model: string) => Promise<void>;
   setApiKey: (apiKey: string) => void;
   testApiKey: () => Promise<boolean>;
+  loadSettings: () => Promise<void>;
+  saveSettings: () => Promise<void>;
   loadProviders: () => Promise<void>;
-  loadModels: (provider: string) => Promise<void>;
+  loadModels: (provider: string, preferredModel?: string | null) => Promise<void>;
   loadCost: () => Promise<void>;
   updateLiteLLM: () => Promise<void>;
   
@@ -114,10 +120,11 @@ export const useAIStore = create<AIStore>((set, get) => ({
   provider: 'Ollama (Local)',
   model: null,
   apiKey: '',
+  hasSavedKey: false,
   availableProviders: [],
   availableModels: [],
   totalCost: 0.0,
-  costDisplay: 'Total Cost: $0.000000',
+  costDisplay: '$0.000000',
   jobAnalysis: null,
   tailoredResume: null,
   coverLetter: null,
@@ -149,18 +156,18 @@ export const useAIStore = create<AIStore>((set, get) => ({
   error: null,
 
   setProvider: async (provider: string) => {
-    set({ provider });
+    set({ provider, model: null, availableModels: [], apiKey: '', hasSavedKey: false });
     await get().loadModels(provider);
-    // Silently sync the backend provider after models load
-    // Get the newly loaded default model and sync backend
-    const newModel = get().model;
-    if (newModel) {
-      // Call test-api-key in background to switch backend provider (no UI feedback)
-      api.testApiKey(provider, '', newModel).catch(() => {});
+    if (get().provider === provider) {
+      await get().saveSettings();
     }
   },
 
-  setModel: (model: string) => set({ model }),
+  setModel: async (model: string) => {
+    if (!model) return;
+    set({ model });
+    await get().saveSettings();
+  },
 
   setApiKey: (apiKey: string) => set({ apiKey }),
 
@@ -168,20 +175,47 @@ export const useAIStore = create<AIStore>((set, get) => ({
     const { provider, apiKey, model } = get();
     set({ testingApiKey: true, error: null });
     try {
-      // For Ollama, pass empty string - backend will handle it
-      const keyToTest = provider === 'Ollama (Local)' ? '' : apiKey;
+      // Without a typed key, the backend tests the saved one
+      const keyToTest = LOCAL_PROVIDERS.includes(provider) ? '' : apiKey.trim();
       const response = await api.testApiKey(provider, keyToTest, model || undefined);
-      set({ testingApiKey: false });
-      if (response.success) {
-        await get().loadCost(); // Refresh cost after successful test
+      void get().loadCost(); // The test is a small AI request too
+      if (!response.success) {
+        set({ testingApiKey: false, error: response.message || 'The connection test failed' });
+        return false;
       }
-      return response.success || false;
+      set({ testingApiKey: false });
+      if (get().provider === provider) {
+        set({ apiKey: '', hasSavedKey: true });
+      }
+      return true;
     } catch (error) {
       set({
         error: error instanceof Error ? error.message : 'Failed to test API key',
         testingApiKey: false,
       });
       return false;
+    }
+  },
+
+  loadSettings: async () => {
+    try {
+      const { provider, model, has_key } = await api.getAISettings();
+      set({ provider, model, hasSavedKey: has_key });
+      await get().loadModels(provider, model);
+    } catch (error) {
+      console.error('Failed to load AI settings:', error);
+    }
+  },
+
+  saveSettings: async () => {
+    const { provider, model } = get();
+    try {
+      const response = await api.saveAISettings(provider, model);
+      if (get().provider === provider) {
+        set({ hasSavedKey: response.has_key });
+      }
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : 'Failed to save the AI settings' });
     }
   },
 
@@ -196,14 +230,18 @@ export const useAIStore = create<AIStore>((set, get) => ({
     }
   },
 
-  loadModels: async (provider: string) => {
+  loadModels: async (provider: string, preferredModel?: string | null) => {
     try {
       const response = await api.getModels(provider);
-      if (response.success && response.models) {
-        set({
-          availableModels: response.models,
-          model: response.default || response.models[0] || null,
-        });
+      if (get().provider !== provider) return; // Another provider was chosen meanwhile
+
+      const models: string[] = response.models || [];
+      if (preferredModel && models.length === 0) {
+        // The local server is not running yet, so keep the choice
+        set({ availableModels: [preferredModel], model: preferredModel });
+      } else {
+        const keep = preferredModel && models.includes(preferredModel);
+        set({ availableModels: models, model: keep ? preferredModel : response.default || null });
       }
     } catch (error) {
       console.error('Failed to load models:', error);
@@ -217,7 +255,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
       if (response.success) {
         set({
           totalCost: (response as any).cost || 0.0,
-          costDisplay: (response as any).display || 'Total Cost: $0.000000',
+          costDisplay: (response as any).display || '$0.000000',
         });
       }
     } catch (error) {
@@ -232,9 +270,9 @@ export const useAIStore = create<AIStore>((set, get) => ({
         // After updating LiteLLM, refresh the cost to get updated pricing
         await get().loadCost();
         // Show success message
-        alert(response.data?.message || 'LiteLLM updated successfully');
+        alert(response.message || 'LiteLLM updated successfully');
       } else {
-        alert(response.data?.message || 'Failed to update LiteLLM');
+        alert(response.message || 'Failed to update LiteLLM');
       }
     } catch (error) {
       console.error('Failed to update LiteLLM:', error);
@@ -278,7 +316,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
         get().updateAIStatus();
       } else {
         set({ 
-          jobAnalysis: result, 
+          jobAnalysis: null, 
           analyzing: false, 
           processingStatus: result.error || 'Analysis failed',
           error: result.error || 'The LLM response is missing required fields. Please try a different model or check your model configuration.'
@@ -318,6 +356,14 @@ export const useAIStore = create<AIStore>((set, get) => ({
             jobUrl: analysisObj.job_url || get().jobUrl,
           });
           get().updateAIStatus();
+        } else {
+          set({
+            tailoring: false,
+            processingStatus: 'Analysis failed',
+            error: analysisResult.error || 'The job could not be analyzed, so the resume was not tailored.',
+          });
+          await get().loadCost();
+          return;
         }
       }
       
@@ -341,7 +387,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
           },
         });
       } else {
-        set({ tailoredResume: result, tailoring: false, processingStatus: 'Resume tailored successfully!' });
+        set({ tailoring: false, processingStatus: 'Tailoring failed', error: result.error || 'Failed to tailor resume' });
       }
       // Refresh cost after operation
       await get().loadCost();
@@ -380,7 +426,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
           },
         });
       } else {
-        set({ generatingCoverLetter: false, coverLetter: result, processingStatus: 'Cover letter generated successfully!' });
+        set({ generatingCoverLetter: false, processingStatus: 'Cover letter failed', error: result.error || 'Failed to generate cover letter' });
       }
       // Refresh cost after operation
       await get().loadCost();
@@ -416,7 +462,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
           },
         });
       } else {
-        set({ improvementSuggestions: result, gettingSuggestions: false, processingStatus: 'Improvement suggestions generated successfully!' });
+        set({ gettingSuggestions: false, processingStatus: 'Suggestions failed', error: result.error || 'Failed to get improvement suggestions' });
       }
       // Refresh cost after operation
       await get().loadCost();
@@ -459,8 +505,8 @@ export const useAIStore = create<AIStore>((set, get) => ({
   setProcessingStatus: (status: string) => set({ processingStatus: status }),
   
   updateAIStatus: () => {
-    const { provider, model, costDisplay } = get();
-    const statusText = provider === 'Ollama (Local)' ? '✅ Ready' : (get().apiKey ? '✅ Ready' : '⚠️ Setup needed');
+    const { provider, model, hasSavedKey, costDisplay } = get();
+    const statusText = LOCAL_PROVIDERS.includes(provider) || hasSavedKey ? '✅ Ready' : '⚠️ Setup needed';
     const modelText = model || 'Default';
     set({ aiStatus: `Current AI: ${provider} • ${modelText} • ${statusText} • ${costDisplay}` });
   },

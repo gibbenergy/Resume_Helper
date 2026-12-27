@@ -4,6 +4,7 @@ Resume loader - handles loading resume data from various file formats.
 
 import os
 import json
+import re
 import uuid
 import logging
 from typing import List, Any
@@ -59,6 +60,13 @@ class ResumeLoader:
         raise ValueError("Could not decode JSON file with any supported encoding")
     
     @staticmethod
+    def achievements_to_text(achievements: Any) -> str:
+        """Return achievements as "- item" lines, whether they were saved as a list or as text."""
+        lines = achievements.splitlines() if isinstance(achievements, str) else achievements or []
+        items = [re.sub(r'^[-•*]\s+', '', str(line).strip()) for line in lines if line]
+        return '\n'.join(f"- {item}" for item in items if item)
+
+    @staticmethod
     def _convert_to_form_format(data: dict) -> List[Any]:
         """Convert JSON data to form element list."""
         request_id = str(uuid.uuid4())
@@ -86,14 +94,13 @@ class ResumeLoader:
         
         # Experience
         result.extend([""] * UIConstants.WORK_INPUT_FIELDS)
-        experience_data = SchemaEngine.extract_list_fields(data.get('experience', []), ResumeSchema.EXPERIENCE)
-        for exp in experience_data:
-            achievements = exp.get('achievements', [])
-            if isinstance(achievements, list):
-                exp['achievements'] = '\n'.join([f"- {item}" for item in achievements if item])
-            else:
-                exp['achievements'] = ''
-        
+        # Turn achievements into text first; the schema would store a list as Python code
+        jobs = [
+            {**job, 'achievements': ResumeLoader.achievements_to_text(job.get('achievements'))}
+            for job in data.get('experience') or [] if isinstance(job, dict)
+        ]
+        experience_data = SchemaEngine.extract_list_fields(jobs, ResumeSchema.EXPERIENCE)
+
         experience_table = SchemaEngine.convert_to_table_format(
             experience_data, ResumeSchema.EXPERIENCE, ResumeSchema.get_field_order('experience')
         )

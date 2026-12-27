@@ -110,6 +110,8 @@ export function ApplicationDetails({ appId, open, onClose, onEdit }: Application
       setPdfUrl(null);
       setLoadingPdf(false);
     }
+    // Other changes to the application do not need a new PDF
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, appId, selectedApplication?.id, selectedApplication?.description]);
 
   const handleDelete = async () => {

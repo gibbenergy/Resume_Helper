@@ -1,8 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useResumeStore } from '@/stores/resumeStore';
-import { useAIStore } from '@/stores/aiStore';
+import { LOCAL_PROVIDERS, useAIStore } from '@/stores/aiStore';
 import { useApplicationStore } from '@/stores/applicationStore';
-import { api } from '@/lib/api';
 import { formatAnalysisAsMarkdown } from '@/lib/utils';
 import { buttonStyles } from '@/lib/styles';
 import { Button } from '@/components/ui/button';
@@ -22,6 +21,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/use-toast';
+import { LocalModels } from './LocalModels';
 import { ResultPalette } from './ResultPalette';
 import { PDFViewerModal } from './PDFViewerModal';
 import { ResumeArtifactCard } from './ResumeArtifactCard';
@@ -34,6 +34,7 @@ export function AIResumeHelper() {
     provider,
     model,
     apiKey,
+    hasSavedKey,
     availableProviders,
     availableModels,
     costDisplay,
@@ -55,6 +56,8 @@ export function AIResumeHelper() {
     setModel,
     setApiKey,
     testApiKey,
+    loadSettings,
+    saveSettings,
     loadProviders,
     loadModels,
     loadCost,
@@ -91,6 +94,7 @@ export function AIResumeHelper() {
 
   useEffect(() => {
     loadProviders();
+    loadSettings();
     loadCost();
     // Auto-load resume JSON on mount
     setResumeJson(JSON.stringify(resumeData, null, 2));
@@ -103,14 +107,16 @@ export function AIResumeHelper() {
     }
     // User Prompt always shows as pill (collapsed) by default
     setIsUserPromptExpanded(false);
-  }, [loadProviders, loadCost, setUserPrompt]);
+    // Only once, when the page opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadProviders, loadSettings, loadCost, setUserPrompt]);
 
   // Note: User prompt persistence is now handled by the Save button, not automatically
 
 
   useEffect(() => {
     updateAIStatus();
-  }, [provider, model, apiKey, costDisplay, updateAIStatus]);
+  }, [provider, model, hasSavedKey, costDisplay, updateAIStatus]);
 
   // Show error toast when error state changes
   useEffect(() => {
@@ -144,10 +150,14 @@ export function AIResumeHelper() {
   // Show success toast when tailoring completes
   useEffect(() => {
     if (prevTailoring.current && !tailoring && tailoredResume && !error) {
+      const putBack = tailoredResume.put_back || [];
       toast({
         title: "Resume Tailored",
-        description: "Your resume has been tailored successfully.",
+        description: putBack.length
+          ? `The AI left out: ${putBack.join('; ')}. The app put it back with your own text.`
+          : "Your resume has been tailored successfully.",
         variant: "success",
+        duration: putBack.length ? 20000 : undefined,
       });
     }
     prevTailoring.current = tailoring;
@@ -176,22 +186,6 @@ export function AIResumeHelper() {
     }
     prevGettingSuggestions.current = gettingSuggestions;
   }, [gettingSuggestions, improvementSuggestions, error, toast]);
-
-  // Sync backend provider with frontend on initial load (once model is available)
-  const initialSyncDone = useRef(false);
-  useEffect(() => {
-    if (provider && model && !initialSyncDone.current) {
-      initialSyncDone.current = true;
-      // Silently sync backend to match frontend's provider/model
-      api.testApiKey(provider, '', model).catch(() => {});
-    }
-  }, [provider, model]);
-
-  useEffect(() => {
-    if (provider) {
-      loadModels(provider);
-    }
-  }, [provider, loadModels]);
 
   // Use ref to prevent expensive JSON.stringify on every render
   const prevResumeDataRef = useRef<string>('');
@@ -284,10 +278,8 @@ export function AIResumeHelper() {
   };
 
   const handleTestApiKey = async () => {
-    // For local providers (Ollama, llama.cpp, LM Studio, Lemonade), skip API key requirement
-    const localProviders = ['Ollama (Local)', 'llama.cpp', 'LM Studio', 'Lemonade'];
-    if (localProviders.includes(provider)) {
-      setApiKey(''); // Clear any entered key
+    // A failed test shows its reason through the store's error
+    if (LOCAL_PROVIDERS.includes(provider)) {
       const success = await testApiKey();
       if (success) {
         toast({
@@ -295,17 +287,11 @@ export function AIResumeHelper() {
           description: `${provider} connection successful! Make sure the service is running locally.`,
           variant: "success",
         });
-      } else {
-        toast({
-          title: "Connection Failed",
-          description: `${provider} connection failed. Please ensure the service is installed and running locally.`,
-          variant: "destructive",
-        });
       }
       return;
     }
     
-    if (!apiKey.trim()) {
+    if (!apiKey.trim() && !hasSavedKey) {
       toast({
         title: "Error",
         description: "Please enter a valid API key",
@@ -320,12 +306,6 @@ export function AIResumeHelper() {
         title: "Configuration Saved",
         description: "Configuration saved successfully.",
         variant: "success",
-      });
-    } else {
-      toast({
-        title: "Error",
-        description: "API key test failed. Please check your key.",
-        variant: "destructive",
       });
     }
   };
@@ -577,7 +557,7 @@ export function AIResumeHelper() {
   const modelName = model ? (model.includes('/') ? model.split('/').pop() || model : model) : 'Default';
   
   // Determine status (Ready/Not Ready)
-  const isReady = provider === 'Ollama (Local)' || (provider !== 'Ollama (Local)' && apiKey);
+  const isReady = LOCAL_PROVIDERS.includes(provider) || hasSavedKey;
 
   // URL validation
   const isValidUrl = storeJobUrl?.trim() && (storeJobUrl.startsWith('http://') || storeJobUrl.startsWith('https://'));
@@ -603,12 +583,13 @@ export function AIResumeHelper() {
         </div>
 
         {/* Group B - Usage */}
-        <div className="flex items-center gap-2">
+        <div
+          className="flex items-center gap-2"
+          title="Estimated AI cost since you started the app, for all models, resumes and jobs. Local AI is free. Your provider's bill is the real number."
+        >
           <CreditCard className="h-3.5 w-3.5 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground">Total Cost:</span>
-          <span className="text-xs font-mono text-foreground">
-            {costDisplay.includes('$') ? costDisplay.substring(costDisplay.indexOf('$')) : costDisplay}
-          </span>
+          <span className="text-xs text-muted-foreground">This session:</span>
+          <span className="text-xs font-mono text-foreground">{costDisplay}</span>
         </div>
 
         {/* Group C - Actions */}
@@ -694,26 +675,15 @@ export function AIResumeHelper() {
                       type="button"
                       variant="outline"
                       onClick={async () => {
-                        // Refresh model list first
-                        await loadModels(provider);
-                        // Switch/apply the selected model
-                        // This switches the model without showing test alerts
-                        const { provider: currentProvider, apiKey: currentApiKey, model: currentModel } = useAIStore.getState();
-                        const keyToUse = currentProvider === 'Ollama (Local)' ? '' : currentApiKey;
-                        try {
-                          await api.testApiKey(currentProvider, keyToUse, currentModel || undefined);
-                          // Silently switch - no alert
-                          await loadCost(); // Refresh cost after switching
-                        } catch (error) {
-                          console.error('Failed to switch model:', error);
-                        }
+                        await loadModels(provider, model);
+                        await saveSettings();
                       }}
                     >
                       <RefreshCw className="h-4 w-4 mr-2" />
                       Refresh
                     </Button>
                   </div>
-                  {!['Ollama (Local)', 'llama.cpp', 'LM Studio', 'Lemonade'].includes(provider) && (
+                  {!LOCAL_PROVIDERS.includes(provider) && (
                     <div className="space-y-2 flex-1 min-w-0">
                       <Label htmlFor="api-key">API Key</Label>
                       <div className="flex gap-3">
@@ -722,7 +692,7 @@ export function AIResumeHelper() {
                           type="password"
                           value={apiKey}
                           onChange={(e) => setApiKey(e.target.value)}
-                          placeholder="Enter API key"
+                          placeholder={hasSavedKey ? 'Saved. Type a new key to replace it' : 'Enter API key'}
                           className="flex-1 min-w-0"
                         />
                         <Button
@@ -744,7 +714,7 @@ export function AIResumeHelper() {
                       </div>
                     </div>
                   )}
-                  {['Ollama (Local)', 'llama.cpp', 'LM Studio', 'Lemonade'].includes(provider) && (
+                  {LOCAL_PROVIDERS.includes(provider) && (
                     <div className="space-y-2 flex-1 min-w-0">
                       <Label>Connection Test</Label>
                       <Button
@@ -766,6 +736,7 @@ export function AIResumeHelper() {
                     </div>
                   )}
                 </div>
+                {LOCAL_PROVIDERS.includes(provider) && <LocalModels key={provider} provider={provider} />}
               </div>
             </DialogContent>
           </Dialog>

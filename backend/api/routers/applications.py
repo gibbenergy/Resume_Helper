@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 
 from backend.api.dependencies import get_resume_helper
 from backend.api.models import ApplicationCreateRequest, ApplicationUpdateRequest
+from backend.core.infrastructure.repositories.application_files import get_documents_dir
 from backend.core.services import ResumeService as ResumeHelper
 from backend.core.workflows.application_workflows import ApplicationWorkflows
 
@@ -80,7 +81,6 @@ async def create_application(
     logger = logging.getLogger(__name__)
     try:
         app_data = request.dict(exclude_none=True)
-        logger.info(f"Creating application with data: company={app_data.get('company')}, position={app_data.get('position')}, job_url={app_data.get('job_url', '')[:50]}...")
         result = workflows.create_application(app_data)
 
         if result.is_success():
@@ -91,7 +91,8 @@ async def create_application(
             }
         else:
             error_msg = result.get_error_message()
-            logger.warning(f"Application creation failed: {error_msg}")
+            # The message can name the company, so it is returned but not logged
+            logger.warning("Application creation failed")
             raise HTTPException(
                 status_code=400,
                 detail=error_msg
@@ -196,19 +197,14 @@ async def upload_document(
         import re
         import time
         import shutil
-        from pathlib import Path
         
         # Verify application exists
         app = workflows.get_application(app_id)
         if not app:
             raise HTTPException(status_code=404, detail=f"Application {app_id} not found")
         
-        # Get project root directory
-        current_dir = os.path.dirname(os.path.abspath(__file__))
-        project_root = os.path.dirname(os.path.dirname(os.path.dirname(current_dir)))
-        
         # Create documents directory
-        docs_dir = os.path.join(project_root, "data", "documents", app_id)
+        docs_dir = get_documents_dir(app_id)
         os.makedirs(docs_dir, exist_ok=True)
         
         # Sanitize filename

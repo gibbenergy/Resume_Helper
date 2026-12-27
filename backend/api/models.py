@@ -129,6 +129,16 @@ class TestAPIKeyRequest(BaseModel):
     model: Optional[str] = None
 
 
+class AISettingsRequest(BaseModel):
+    provider: str
+    model: Optional[str] = None
+
+
+class LocalModelRequest(BaseModel):
+    name: str
+    provider: str = "llama.cpp"
+
+
 class GeneratePDFRequest(BaseModel):
     resume_data: ResumeData
     pdf_type: str = Field(..., description="Type: 'resume' or 'cover_letter'")

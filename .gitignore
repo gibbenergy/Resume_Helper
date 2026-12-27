@@ -24,6 +24,8 @@ wheels/
 # User data - contains personal information and should never be committed
 Resume_Helper/data/
 Resume_Helper/temp/
+/data/
+/backend/core/data/
 backend/data/job_description_pdfs/
 backend/core/temp/
 
@@ -119,6 +121,9 @@ tests/frontend/test-results.json
 .mypy_cache/
 .dmypy.json
 dmypy.json
+
+# llama.cpp and the AI models downloaded by the app (several GB)
+/local_ai/
 
 # Test setup folder - local AI installations for testing (exclude everything)
 test_setup/

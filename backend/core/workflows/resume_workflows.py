@@ -10,9 +10,45 @@ import re
 import hashlib
 from typing import Dict, List, Optional, Any
 import logging
+from backend.core.infrastructure.adapters.resume_loader import ResumeLoader
 from backend.core.infrastructure.providers.local_provider_config import get_max_tokens
+from backend.core.workflows.kept_entries import keep_entries, keep_sections
 
 logger = logging.getLogger(__name__)
+
+# A greeting counts only at the very start and only as whole words, so a letter
+# that begins with "Highly motivated" or "Hello Fresh is" is left alone.
+_GREETING = re.compile(
+    r"(?:dear(?:[ \t]+[^\s,:]+){1,8}|to[ \t]+whom[ \t]+it[ \t]+may[ \t]+concern|(?:hello|hi|greetings)(?:[ \t]+(?:there|all|everyone|team|hiring[ \t]+(?:manager|team)))?)"
+    r"[ \t]*(?:[,:!]|(?=\n)|\Z)\s*",
+    re.IGNORECASE,
+)
+
+# A sign-off is a line with nothing on it but the closing words, and possibly a name.
+_SIGN_OFF = re.compile(
+    r"(?:(?:yours\s+)?(?:very\s+)?(?:sincerely|faithfully|truly|respectfully|cordially|warmly)(?:\s+yours)?"
+    r"|respectfully\s+submitted"
+    r"|(?:with\s+)?(?:(?:best|kind|kindest|warm|warmest)\s+)?regards"
+    r"|(?:with\s+)?(?:best|warm|warmest)\s+wishes)"
+    r"\s*(?:[.!]|,(?:\s*\S+){0,4})?",
+    re.IGNORECASE,
+)
+
+
+def _remove_sign_off(text: str) -> str:
+    """Remove a closing such as "Sincerely," and the name or contact lines under it."""
+    lines = text.rstrip().split("\n")
+    filled = [i for i, line in enumerate(lines) if line.strip()]
+    for position in range(len(filled) - 1, max(len(filled) - 5, -1), -1):
+        line = lines[filled[position]].strip().strip("*_").strip()
+        if _SIGN_OFF.fullmatch(line):
+            return "\n".join(lines[:filled[position]]).rstrip()
+        if len(line) > 60 or len(line.split()) > 6:
+            break
+    return text
+
+UNUSABLE_ANSWER = "The AI's answer was not in the expected format. Please try again or choose another model."
+
 
 class ResumeAIWorkflows:
     """
@@ -22,11 +58,12 @@ class ResumeAIWorkflows:
     LLM calls to the LiteLLMProvider for clean separation of concerns.
     """
     
-    def __init__(self, llm_provider):
+    def __init__(self, llm_provider, job_analysis_cache: Optional[Dict[str, Any]] = None):
         """Initialize with an LLM provider instance."""
         self.llm_provider = llm_provider
-        # Cache to avoid duplicate API calls for same job description
-        self._job_analysis_cache = {}
+        # Finished analyses, so asking for the same one again is free. The service passes
+        # the same dict again when the AI provider changes.
+        self._job_analysis_cache = {} if job_analysis_cache is None else job_analysis_cache
         
     # ===== JOB ANALYSIS WORKFLOWS =====
     
@@ -68,7 +105,10 @@ class ResumeAIWorkflows:
         
         from utils.privacy_manager import PrivacyManager
         sanitized_resume, _ = PrivacyManager.sanitize_resume_data(resume_data)
-        cache_key = self._create_cache_key(job_description + json.dumps(sanitized_resume))
+        # Another model gives another analysis
+        model_used = model or getattr(self.llm_provider, "current_model", None)
+        cache_key = self._create_cache_key(json.dumps(
+            [self.llm_provider.provider, model_used, job_description, sanitized_resume]))
         
         if cache_key in self._job_analysis_cache:
             logger.info("🚀 Using cached job analysis - NO API call needed!")
@@ -170,38 +210,10 @@ class ResumeAIWorkflows:
                 return response
             except json.JSONDecodeError as e:
                 logger.error(f"❌ JSON parsing failed for job analysis")
-                logger.error(f"Raw response (first 500 chars): {result['content'][:500]}")
+                logger.error(f"Response length: {len(result['content'])} chars")
                 logger.error(f"JSON decode error: {e}")
                 
-                # Try with extracted JSON
-                try:
-                    json_content = self._extract_json_from_response(result["content"])
-                    analysis = json.loads(json_content)
-                    
-                    # Continue with validation
-                    if not isinstance(analysis, dict):
-                        return {"success": False, "error": f"Invalid response format: expected dict, got {type(analysis).__name__}"}
-                    
-                    required_fields = [
-                        "position_title", "company_name", "required_skills", 
-                        "keywords_for_ats", "strategic_application_tips",
-                        "match_score", "skills_match", "experience_match", 
-                        "education_match", "match_summary"
-                    ]
-                    
-                    missing_fields = [f for f in required_fields if f not in analysis]
-                    if missing_fields:
-                        return {
-                            "success": False, 
-                            "error": f"Invalid job analysis: missing required fields: {', '.join(missing_fields)}"
-                        }
-                    
-                    response = {"success": True, "analysis": analysis, "usage": result.get("usage", {})}
-                    self._job_analysis_cache[cache_key] = response
-                    logger.info(f"✅ Validated and cached job analysis with key: {cache_key[:8]}...")
-                    return response
-                except json.JSONDecodeError:
-                    return {"success": False, "error": f"Failed to parse JSON: {str(e)}. Raw response: {result['content'][:200]}"}
+                return {"success": False, "error": UNUSABLE_ANSWER}
         return {"success": False, "error": result["error"]}
     
     # ===== COVER LETTER WORKFLOWS =====
@@ -215,15 +227,7 @@ class ResumeAIWorkflows:
         
         if not job_analysis_data:
             logger.error("❌ Cover letter generation requires job analysis data")
-            return {
-                "body_content": "Error: Please analyze the job first before generating a cover letter.",
-                "company_name": "",
-                "job_position": "",
-                "letter_title": "Cover Letter",
-                "recipient_greeting": "",
-                "request_id": "",
-                "usage": {}
-            }
+            return {"success": False, "error": "Please analyze the job first before generating a cover letter.", "usage": {}}
         
         name = personal_info.get("personal_info", {}).get("name", "the candidate")
         job_info = json.dumps(job_analysis_data, indent=2)
@@ -269,61 +273,43 @@ class ResumeAIWorkflows:
         messages = [{"role": "user", "content": prompt}]
         
         # Set appropriate max_tokens based on provider
-        # Ollama: Lower limit for local resource constraints
+        # Ollama: Lower limit for local resource constraints, with room for a model that always thinks
         # API providers: High limit for reasoning models (GPT-5, o1, o3) that use tokens for internal reasoning
         provider = getattr(self.llm_provider, 'provider', '').lower()
-        max_tokens = 1500 if provider == 'ollama' else 25000
+        max_tokens = get_max_tokens(provider, "cover_letter") if provider == 'ollama' else 25000
         
         result = self.llm_provider.prompt_function(messages, model=model, max_tokens=max_tokens)
         
-        if result["success"]:
-            cover_letter_content = self.post_process_cover_letter(result["content"], result["request_id"])
-            
-            company_name = job_analysis_data.get("company_name", "") if job_analysis_data else ""
-            job_position = job_analysis_data.get("position_title", "") if job_analysis_data else ""
-            
+        if not result["success"]:
+            return {"success": False, "error": result["error"], "usage": {}}
+        
+        cover_letter_content = self.post_process_cover_letter(result["content"] or "", result["request_id"])
+        if not cover_letter_content:
             return {
-                "body_content": cover_letter_content,
-                "company_name": company_name,
-                "job_position": job_position,
-                "letter_title": "",  # Let template generate proper title based on job_position and company_name
-                "recipient_greeting": "Dear Hiring Manager,",
-                "request_id": result.get("request_id", ""),
+                "success": False,
+                "error": "The AI returned an empty letter. Please try again or choose another model.",
                 "usage": result.get("usage", {})
             }
         
         return {
-            "body_content": f"Error: {result['error']}",
-            "company_name": "",
-            "job_position": "",
-            "letter_title": "Cover Letter",
-            "recipient_greeting": "",
+            "success": True,
+            "body_content": cover_letter_content,
+            "company_name": job_analysis_data.get("company_name", ""),
+            "job_position": job_analysis_data.get("position_title", ""),
+            "letter_title": "",  # Let template generate proper title based on job_position and company_name
+            "recipient_greeting": "Dear Hiring Manager,",
             "request_id": result.get("request_id", ""),
-            "usage": {}
+            "usage": result.get("usage", {})
         }
     
     def post_process_cover_letter(self, cover_letter: str, request_id: str) -> str:
         """Fix common issues in generated cover letters and ensure it's body content only."""
         processed = cover_letter.strip()
         
-        greeting_patterns = [
-            r'^Dear\s+[^,\n]+,?\s*\n?',  # Dear [Name],
-            r'^Dear\s+Hiring\s+Manager,?\s*\n?',  # Dear Hiring Manager,
-            r'^To\s+Whom\s+It\s+May\s+Concern,?\s*\n?',  # To Whom It May Concern,
-            r'^Hello,?\s*\n?',  # Hello,
-            r'^Hi,?\s*\n?',  # Hi,
-        ]
-        
-        for pattern in greeting_patterns:
-            processed = re.sub(pattern, '', processed, flags=re.IGNORECASE | re.MULTILINE)
-        
-        # Don't remove "thank you" phrases in the middle of the letter!
-        if processed.strip():
-            lines = processed.split('\n')
-            closing_keywords = ['sincerely', 'best regards', 'yours truly', 'kind regards', 'respectfully', 'warmly', 'regards']
-            while lines and any(keyword in lines[-1].lower() for keyword in closing_keywords):
-                lines.pop()
-            processed = '\n'.join(lines)
+        greeting = _GREETING.match(processed)
+        if greeting:
+            processed = processed[greeting.end():]
+        processed = _remove_sign_off(processed)
         
         processed = re.sub(r'\u2014', '; ', processed)
         processed = re.sub(r'\n\s*\n\s*\n+', '\n\n', processed)
@@ -408,7 +394,10 @@ class ResumeAIWorkflows:
         
         if result["success"]:
             try:
-                tailored_professional_content = json.loads(result["content"])
+                # Extract JSON from response (handles markdown code blocks)
+                tailored_professional_content = json.loads(self._extract_json_from_response(result["content"]))
+                if not isinstance(tailored_professional_content, dict):
+                    return {"success": False, "error": UNUSABLE_ANSWER}
                 
                 # Log AI response structure for debugging
                 logger.info(f"🔍 AI Response Structure: keys = {list(tailored_professional_content.keys())}")
@@ -421,10 +410,10 @@ class ResumeAIWorkflows:
                     logger.debug(f"🔍 AI has top-level summary (length: {len(str(tailored_professional_content['summary']))})")
                 
                 # 🔧 NORMALIZE & VALIDATE: Use schema to fix structure issues
-                from infrastructure.frameworks.schema_engine import SchemaEngine
                 from models.resume import ResumeSchema
                 
                 normalized_content = {}
+                put_back = []  # What the AI left out
                 logger.debug(f"🔍 Starting normalization, sanitized_resume keys: {list(sanitized_resume.keys())}")
                 
                 for section_name, section_schema in [
@@ -441,30 +430,16 @@ class ResumeAIWorkflows:
                         if ai_data is None:
                             ai_data = tailored_professional_content.get(section_name[:-1]) if section_name.endswith('s') else None
                         
-                        if ai_data is None or not isinstance(ai_data, list):
+                        if not isinstance(ai_data, list):
                             logger.warning(f"AI output missing or invalid '{section_name}', using original")
-                            normalized_content[section_name] = sanitized_resume[section_name]
+                            ai_data = []
+
+                        original_items = self._normalize_entries(section_name, sanitized_resume[section_name], section_schema)
+                        ai_items = self._normalize_entries(section_name, ai_data, section_schema)
+                        if section_name == 'skills':  # Choosing and grouping skills is part of tailoring
+                            normalized_content[section_name] = ai_items or original_items
                         else:
-                            # For experience: convert achievements list → string (to match GUI format)
-                            if section_name == 'experience':
-                                pre_normalized = []
-                                for item in ai_data:
-                                    if isinstance(item, dict):
-                                        item_copy = dict(item)
-                                        if 'achievements' in item_copy:
-                                            achievements = item_copy['achievements']
-                                            if isinstance(achievements, list):
-                                                # ["item1", "item2"] → "- item1\n- item2"
-                                                item_copy['achievements'] = '\n'.join([f"- {a}" for a in achievements if a])
-                                            elif not isinstance(achievements, str):
-                                                item_copy['achievements'] = ''
-                                        pre_normalized.append(item_copy)
-                                
-                                normalized_items = SchemaEngine.extract_list_fields(pre_normalized, section_schema)
-                            else:
-                                normalized_items = SchemaEngine.extract_list_fields(ai_data, section_schema)
-                            
-                            normalized_content[section_name] = normalized_items
+                            normalized_content[section_name] = keep_entries(section_name, original_items, ai_items, put_back)
                 
                 # Check for summary in sanitized_resume - it's in professional_summary after sanitization
                 if 'professional_summary' in sanitized_resume or 'summary' in sanitized_resume:
@@ -510,10 +485,11 @@ class ResumeAIWorkflows:
                 
                 if 'others' in sanitized_resume:
                     ai_others = tailored_professional_content.get('others')
-                    if isinstance(ai_others, dict):
-                        normalized_content['others'] = ai_others
-                    else:
-                        normalized_content['others'] = sanitized_resume.get('others', {})
+                    normalized_content['others'] = keep_sections(
+                        sanitized_resume.get('others') or {}, ai_others if isinstance(ai_others, dict) else {}, put_back)
+
+                if put_back:
+                    logger.warning(f"The AI left out {len(put_back)} entries of the resume. They were put back.")
                 
                 logger.info(f"✅ AI output normalized using schema - all sections validated")
                 logger.debug(f"🔍 Normalized content keys: {list(normalized_content.keys())}")
@@ -547,25 +523,35 @@ class ResumeAIWorkflows:
                 return {
                     "success": True, 
                     "tailored_resume": complete_tailored_resume, 
+                    "put_back": put_back,
                     "usage": result.get("usage", {}),
                     "privacy_protected": True
                 }
             except json.JSONDecodeError:
-                return {"success": False, "error": "Failed to parse JSON"}
+                return {"success": False, "error": UNUSABLE_ANSWER}
         return {"success": False, "error": result["error"]}
     
+    @staticmethod
+    def _normalize_entries(section_name: str, entries: Optional[List[Any]], schema: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Bring entries of a resume into the form that the rest of the app uses."""
+        from infrastructure.frameworks.schema_engine import SchemaEngine
+        entries = [dict(entry) for entry in entries or [] if isinstance(entry, dict)]
+        for entry in entries:
+            if section_name == 'experience' and 'achievements' in entry:
+                achievements = entry['achievements']
+                # ["item1", "• item2"] → "- item1\n- item2"
+                entry['achievements'] = ResumeLoader.achievements_to_text(achievements if isinstance(achievements, (list, str)) else [])
+        return SchemaEngine.extract_list_fields(entries, schema)
+
     def get_improvement_suggestions(self, resume_data: Dict, job_description: str, 
-                                  model: Optional[str] = None, job_analysis_data: Optional[Dict[str, Any]] = None) -> str:
+                                  model: Optional[str] = None, job_analysis_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Get suggestions for improving a resume."""
         from utils.privacy_manager import PrivacyManager
         sanitized_resume, personal_info = PrivacyManager.sanitize_resume_data(resume_data)
         
         if not job_analysis_data:
             logger.error("❌ Improvement suggestions require job analysis data")
-            return {
-                "content": "Error: Please analyze the job first before requesting improvement suggestions.",
-                "usage": {}
-            }
+            return {"success": False, "error": "Please analyze the job first before requesting improvement suggestions.", "usage": {}}
         
         job_info = json.dumps(job_analysis_data, indent=2)
         
@@ -619,85 +605,39 @@ class ResumeAIWorkflows:
             max_tokens=max_tokens
         )
         
-        if result["success"]:
-            try:
-                # Extract JSON from response (handles markdown code blocks)
-                json_content = self._extract_json_from_response(result["content"])
-                suggestions_json = json.loads(json_content)
-                
-                # Convert JSON to formatted text with bold section headers
-                formatted_sections = []
-                section_headers = {
-                    "skills_enhancement": "SKILLS ENHANCEMENT",
-                    "experience_optimization": "EXPERIENCE OPTIMIZATION",
-                    "content_improvements": "CONTENT IMPROVEMENTS",
-                    "formatting_presentation": "FORMATTING & PRESENTATION",
-                    "keyword_optimization": "KEYWORD OPTIMIZATION",
-                    "cultural_fit": "CULTURAL FIT"
-                }
-                
-                for key, header in section_headers.items():
-                    if key in suggestions_json and suggestions_json[key]:
-                        suggestions = suggestions_json[key]
-                        if isinstance(suggestions, list) and suggestions:
-                            formatted_sections.append(f"**{header}:**")
-                            formatted_sections.append("")  # Blank line for markdown list parsing
-                            for suggestion in suggestions:
-                                if suggestion:
-                                    formatted_sections.append(f"- {suggestion}")
-                            formatted_sections.append("")  # Blank line between sections
-                
-                content = "\n".join(formatted_sections).strip()
-                
-                return {
-                    "content": content,
-                    "usage": result.get("usage", {})
-                }
-            except json.JSONDecodeError as e:
-                logger.error(f"Failed to parse improvement suggestions JSON: {e}")
-                logger.error(f"Raw response: {result['content'][:500]}")
-                
-                # Try to extract JSON from markdown code blocks if present
-                json_content = self._extract_json_from_response(result["content"])
-                
-                # Try parsing again after cleanup
-                try:
-                    suggestions_json = json.loads(json_content)
-                    
-                    # Continue with processing the successfully parsed JSON
-                    formatted_sections = []
-                    section_headers = {
-                        "skills_enhancement": "SKILLS ENHANCEMENT",
-                        "experience_optimization": "EXPERIENCE OPTIMIZATION",
-                        "content_improvements": "CONTENT IMPROVEMENTS",
-                        "formatting_presentation": "FORMATTING & PRESENTATION",
-                        "keyword_optimization": "KEYWORD OPTIMIZATION",
-                        "cultural_fit": "CULTURAL FIT"
-                    }
-                    
-                    for key, header in section_headers.items():
-                        if key in suggestions_json and suggestions_json[key]:
-                            suggestions = suggestions_json[key]
-                            if isinstance(suggestions, list) and suggestions:
-                                formatted_sections.append(f"**{header}:**")
-                                for suggestion in suggestions:
-                                    if suggestion:
-                                        formatted_sections.append(f"- {suggestion}")
-                                formatted_sections.append("")
-                    
-                    content = "\n".join(formatted_sections).strip()
-                    
-                    return {
-                        "content": content,
-                        "usage": result.get("usage", {})
-                    }
-                except json.JSONDecodeError:
-                    return {
-                        "content": f"ERROR: Failed to parse suggestions. Raw response: {result['content'][:200]}",
-                        "usage": result.get("usage", {})
-                    }
-        else:
-            return {
-                "content": f"ERROR GENERATING SUGGESTIONS:\n\n{result['error']}",
-                "usage": {}
-            }  
+        if not result["success"]:
+            return {"success": False, "error": result["error"], "usage": {}}
+        
+        usage = result.get("usage", {})
+        try:
+            suggestions = json.loads(self._extract_json_from_response(result["content"] or ""))
+        except json.JSONDecodeError as e:
+            logger.error(f"Failed to parse improvement suggestions JSON: {e}")
+            logger.error(f"Response length: {len(result['content'] or '')} chars")
+            suggestions = None
+        
+        content = self._format_suggestions(suggestions) if isinstance(suggestions, dict) else ""
+        if not content:
+            return {"success": False, "error": UNUSABLE_ANSWER, "usage": usage}
+        return {"success": True, "content": content, "usage": usage}
+    
+    @staticmethod
+    def _format_suggestions(suggestions: Dict[str, Any]) -> str:
+        """Turn the AI's suggestions into text with a bold header for each group."""
+        section_headers = {
+            "skills_enhancement": "SKILLS ENHANCEMENT",
+            "experience_optimization": "EXPERIENCE OPTIMIZATION",
+            "content_improvements": "CONTENT IMPROVEMENTS",
+            "formatting_presentation": "FORMATTING & PRESENTATION",
+            "keyword_optimization": "KEYWORD OPTIMIZATION",
+            "cultural_fit": "CULTURAL FIT"
+        }
+        lines = []
+        for key, header in section_headers.items():
+            items = suggestions.get(key)
+            items = [item for item in items if item] if isinstance(items, list) else []
+            if items:
+                # The blank line after the header is needed for a Markdown list
+                lines += [f"**{header}:**", "", *(f"- {item}" for item in items), ""]
+        return "\n".join(lines).strip()
+  

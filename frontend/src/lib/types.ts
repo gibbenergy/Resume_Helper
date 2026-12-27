@@ -106,14 +106,17 @@ export interface JobAnalysisResult {
 
 export interface TailoredResumeResult {
   success: boolean;
+  error?: string;
   content?: string;
   tailored_resume?: any;
+  put_back?: string[]; // What the AI left out
   model?: string;
   usage?: any;
 }
 
 export interface CoverLetterResult {
   success: boolean;
+  error?: string;
   content?: string;
   body_content?: string;
   model?: string;
@@ -122,6 +125,7 @@ export interface CoverLetterResult {
 
 export interface ImprovementSuggestionsResult {
   success: boolean;
+  error?: string;
   content: string;
   suggestions?: string[];
   model?: string;

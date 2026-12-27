@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 
 from backend.api.dependencies import get_resume_helper
 from backend.api.models import GeneratePDFRequest, GenerateDOCXRequest, ResumeData
+from backend.core.infrastructure.repositories.application_files import get_job_description_files
 from backend.core.services import ResumeService as ResumeHelper
 from backend.core.workflows.application_workflows import ApplicationWorkflows
 
@@ -613,7 +614,7 @@ async def generate_tailored_resume_pdf(
     request: Dict[str, Any],
     resume_helper: ResumeHelper = Depends(get_resume_helper)
 ) -> FileResponse:
-    """Generate tailored resume PDF with metadata embedding."""
+    """Generate tailored resume PDF, without hidden resume data or AI labels."""
     try:
         import datetime as dt
         import re
@@ -667,34 +668,28 @@ async def generate_tailored_resume_pdf(
         if not success or not os.path.exists(pdf_path):
             raise HTTPException(status_code=500, detail="Failed to generate tailored resume PDF")
         
-        # Embed metadata if pypdf is available
+        # This file goes to employers, so it carries no hidden resume data and
+        # no AI label. Only the creator name is set, as in normal exports.
         try:
-            import pypdf
             from pypdf import PdfWriter, PdfReader
-            
+
             with open(pdf_path, 'rb') as file:
                 pdf_reader = PdfReader(file)
                 pdf_writer = PdfWriter()
-                
+
                 for page in pdf_reader.pages:
                     pdf_writer.add_page(page)
-                
+
                 metadata = pdf_reader.metadata or {}
-                metadata.update({
-                    '/ResumeData': json.dumps(tailored_resume),
-                    '/Creator': 'Resume Helper App - AI Resume Helper',
-                    '/ResumeHelperVersion': '1.0',
-                    '/AIGenerated': 'true',
-                    '/Source': 'ai_resume_helper'
-                })
+                metadata.update({'/Creator': 'Resume Helper App'})
                 pdf_writer.add_metadata(metadata)
-                
+
                 with open(pdf_path, 'wb') as output_file:
                     pdf_writer.write(output_file)
         except ImportError:
-            pass  # pypdf not available, skip metadata embedding
+            pass  # pypdf not available, keep the PDF as generated
         except Exception:
-            pass  # Metadata embedding failed, continue anyway
+            pass  # Setting the creator failed, keep the PDF as generated
         
         return FileResponse(
             pdf_path,
@@ -795,14 +790,10 @@ async def get_job_description_pdf(
         company_name = app.get("company", "company")
         job_position = app.get("position", "")
         
-        # Store PDFs in a dedicated directory
-        project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        pdfs_dir = os.path.join(project_root, "data", "job_description_pdfs")
-        os.makedirs(pdfs_dir, exist_ok=True)
-        
-        # Use app_id as filename - one PDF per application (overwrites on description change)
-        filename = f"{app_id}_job_description.pdf"
-        pdf_path = os.path.join(pdfs_dir, filename)
+        # One PDF per application (overwrites on description change)
+        pdf_path, hash_file = get_job_description_files(app_id)
+        os.makedirs(os.path.dirname(pdf_path), exist_ok=True)
+        filename = os.path.basename(pdf_path)
         
         # Create hash of current description
         desc_hash = hashlib.md5(description.encode()).hexdigest()[:8]
@@ -810,7 +801,6 @@ async def get_job_description_pdf(
         # Check if PDF exists and if description has changed
         # We'll regenerate if PDF doesn't exist or if description hash doesn't match
         needs_regeneration = True
-        hash_file = os.path.join(pdfs_dir, f"{app_id}_hash.txt")
         
         if os.path.exists(pdf_path) and os.path.exists(hash_file):
             try:
