@@ -12,6 +12,7 @@ from typing import Dict, List, Optional, Any
 import logging
 from backend.core.infrastructure.adapters.resume_loader import ResumeLoader
 from backend.core.infrastructure.providers.local_provider_config import get_max_tokens
+from backend.core.workflows.kept_entries import keep_entries, keep_sections
 
 logger = logging.getLogger(__name__)
 
@@ -409,10 +410,10 @@ class ResumeAIWorkflows:
                     logger.debug(f"🔍 AI has top-level summary (length: {len(str(tailored_professional_content['summary']))})")
                 
                 # 🔧 NORMALIZE & VALIDATE: Use schema to fix structure issues
-                from infrastructure.frameworks.schema_engine import SchemaEngine
                 from models.resume import ResumeSchema
                 
                 normalized_content = {}
+                put_back = []  # What the AI left out
                 logger.debug(f"🔍 Starting normalization, sanitized_resume keys: {list(sanitized_resume.keys())}")
                 
                 for section_name, section_schema in [
@@ -429,29 +430,16 @@ class ResumeAIWorkflows:
                         if ai_data is None:
                             ai_data = tailored_professional_content.get(section_name[:-1]) if section_name.endswith('s') else None
                         
-                        if ai_data is None or not isinstance(ai_data, list):
+                        if not isinstance(ai_data, list):
                             logger.warning(f"AI output missing or invalid '{section_name}', using original")
-                            normalized_content[section_name] = sanitized_resume[section_name]
+                            ai_data = []
+
+                        original_items = self._normalize_entries(section_name, sanitized_resume[section_name], section_schema)
+                        ai_items = self._normalize_entries(section_name, ai_data, section_schema)
+                        if section_name == 'skills':  # Choosing and grouping skills is part of tailoring
+                            normalized_content[section_name] = ai_items or original_items
                         else:
-                            # For experience: convert achievements list → string (to match GUI format)
-                            if section_name == 'experience':
-                                pre_normalized = []
-                                for item in ai_data:
-                                    if isinstance(item, dict):
-                                        item_copy = dict(item)
-                                        if 'achievements' in item_copy:
-                                            achievements = item_copy['achievements']
-                                            if not isinstance(achievements, (list, str)):
-                                                achievements = []
-                                            # ["item1", "• item2"] → "- item1\n- item2"
-                                            item_copy['achievements'] = ResumeLoader.achievements_to_text(achievements)
-                                        pre_normalized.append(item_copy)
-                                
-                                normalized_items = SchemaEngine.extract_list_fields(pre_normalized, section_schema)
-                            else:
-                                normalized_items = SchemaEngine.extract_list_fields(ai_data, section_schema)
-                            
-                            normalized_content[section_name] = normalized_items
+                            normalized_content[section_name] = keep_entries(section_name, original_items, ai_items, put_back)
                 
                 # Check for summary in sanitized_resume - it's in professional_summary after sanitization
                 if 'professional_summary' in sanitized_resume or 'summary' in sanitized_resume:
@@ -497,10 +485,11 @@ class ResumeAIWorkflows:
                 
                 if 'others' in sanitized_resume:
                     ai_others = tailored_professional_content.get('others')
-                    if isinstance(ai_others, dict):
-                        normalized_content['others'] = ai_others
-                    else:
-                        normalized_content['others'] = sanitized_resume.get('others', {})
+                    normalized_content['others'] = keep_sections(
+                        sanitized_resume.get('others') or {}, ai_others if isinstance(ai_others, dict) else {}, put_back)
+
+                if put_back:
+                    logger.warning(f"The AI left out {len(put_back)} entries of the resume. They were put back.")
                 
                 logger.info(f"✅ AI output normalized using schema - all sections validated")
                 logger.debug(f"🔍 Normalized content keys: {list(normalized_content.keys())}")
@@ -534,6 +523,7 @@ class ResumeAIWorkflows:
                 return {
                     "success": True, 
                     "tailored_resume": complete_tailored_resume, 
+                    "put_back": put_back,
                     "usage": result.get("usage", {}),
                     "privacy_protected": True
                 }
@@ -541,6 +531,18 @@ class ResumeAIWorkflows:
                 return {"success": False, "error": UNUSABLE_ANSWER}
         return {"success": False, "error": result["error"]}
     
+    @staticmethod
+    def _normalize_entries(section_name: str, entries: Optional[List[Any]], schema: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Bring entries of a resume into the form that the rest of the app uses."""
+        from infrastructure.frameworks.schema_engine import SchemaEngine
+        entries = [dict(entry) for entry in entries or [] if isinstance(entry, dict)]
+        for entry in entries:
+            if section_name == 'experience' and 'achievements' in entry:
+                achievements = entry['achievements']
+                # ["item1", "• item2"] → "- item1\n- item2"
+                entry['achievements'] = ResumeLoader.achievements_to_text(achievements if isinstance(achievements, (list, str)) else [])
+        return SchemaEngine.extract_list_fields(entries, schema)
+
     def get_improvement_suggestions(self, resume_data: Dict, job_description: str, 
                                   model: Optional[str] = None, job_analysis_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Get suggestions for improving a resume."""

@@ -109,6 +109,7 @@ export interface TailoredResumeResult {
   error?: string;
   content?: string;
   tailored_resume?: any;
+  put_back?: string[]; // What the AI left out
   model?: string;
   usage?: any;
 }

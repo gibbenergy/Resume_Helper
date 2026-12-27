@@ -9,6 +9,7 @@ import json
 import litellm
 import pytest
 
+from backend.core.workflows.kept_entries import keep_entries
 from backend.core.workflows.resume_workflows import ResumeAIWorkflows
 
 RESUME = {
@@ -59,6 +60,133 @@ class TestTailoring:
         result = _tailor(content)
         assert result["success"] is False
         assert "expected format" in result["error"]
+
+
+def _job(company, position, start="", end="", achievements=("Old point",)):
+    return {"company": company, "position": position, "location": "Town", "start_date": start, "end_date": end,
+            "description": "What I did", "achievements": list(achievements)}
+
+
+FULL = {
+    "personal_info": {"full_name": "Sample Person", "summary": "Old summary"},
+    "experience": [_job("Alpha Co", "Lead Tester", "2020-01", "2023-01"), _job("Alpha Co", "Tester", "2017-01", "2020-01"),
+                   _job("Beta Ltd", "Trainee", "2015-01", "2017-01")],
+    "education": [{"institution": "Sample University", "degree": "MSc", "field_of_study": "Physics", "gpa": "3.9",
+                   "start_date": "2012", "end_date": "2014", "description": "Thesis"},
+                  {"institution": "Sample University", "degree": "BSc", "field_of_study": "Physics", "gpa": "3.8",
+                   "start_date": "2009", "end_date": "2012", "description": "Honors"}],
+    "skills": [{"category": "Tools", "name": "Python", "proficiency": "Expert"}, {"category": "Tools", "name": "Excel", "proficiency": "Good"}],
+    "projects": [{"name": "Test Reporter", "description": "Pages for managers", "technologies": "Python", "url": "https://example.com/a",
+                  "start_date": "2021", "end_date": "2022"},
+                 {"name": "Garden Planner", "description": "Plans beds", "technologies": "SQL", "url": "https://example.com/b",
+                  "start_date": "2022", "end_date": "2023"}],
+    "certifications": [{"name": "Tester Certificate", "issuer": "Board A", "date_obtained": "2018-05", "credential_id": "A1", "url": "https://example.com/c"}],
+    "others": {"Awards": [{"title": "First Prize", "organization": "Fair", "date": "2019"}],
+               "Languages": [{"title": "Spanish"}, {"title": "French"}]},
+}
+
+
+class TestNothingIsLeftOut:
+    """An AI sometimes leaves out a job or another entry. The resume must keep it, and you must know about it."""
+
+    def tailor(self, change):
+        """Let the AI return the resume with this change, and with new achievements in every job."""
+        answer = json.loads(json.dumps({key: value for key, value in FULL.items() if key != "personal_info"}))
+        for job in answer["experience"]:
+            job["achievements"] = ["New point"]
+        change(answer)
+        result = ResumeAIWorkflows(FakeProvider(json.dumps(answer))).tailor_resume(
+            FULL, "Sample job", job_analysis_data={"position_title": "Tester"})
+        assert result["success"], result
+        return result["tailored_resume"], result["put_back"]
+
+    @staticmethod
+    def jobs(resume):
+        return [(job["position"], job["achievements"]) for job in resume["experience"]]
+
+    def test_complete_answer_is_not_changed(self):
+        resume, put_back = self.tailor(lambda answer: None)
+        assert self.jobs(resume) == [("Lead Tester", "- New point"), ("Tester", "- New point"), ("Trainee", "- New point")]
+        assert put_back == []
+
+    @pytest.mark.parametrize("number, name", [(0, "Alpha Co, Lead Tester"), (1, "Alpha Co, Tester"), (2, "Beta Ltd, Trainee")])
+    def test_job_comes_back_in_its_place(self, number, name):
+        resume, put_back = self.tailor(lambda answer: answer["experience"].pop(number))
+        expected = [("Lead Tester", "- New point"), ("Tester", "- New point"), ("Trainee", "- New point")]
+        expected[number] = (expected[number][0], "- Old point")
+        assert self.jobs(resume) == expected
+        assert put_back == [name]
+
+    def test_only_one_job_left(self):
+        def change(answer):
+            answer["experience"] = answer["experience"][1:2]
+        resume, put_back = self.tailor(change)
+        assert self.jobs(resume) == [("Lead Tester", "- Old point"), ("Tester", "- New point"), ("Trainee", "- Old point")]
+        assert put_back == ["Alpha Co, Lead Tester", "Beta Ltd, Trainee"]
+
+    def test_job_written_twice_does_not_replace_another_one(self):
+        def change(answer):
+            answer["experience"][2] = dict(answer["experience"][0])
+        resume, put_back = self.tailor(change)
+        assert ("Trainee", "- Old point") in self.jobs(resume) and put_back == ["Beta Ltd, Trainee"]
+
+    @pytest.mark.parametrize("changes", [
+        {"company": "Beta Limited"}, {"company": "BETA LTD."}, {"company": "The Beta Holding"}, {"position": "Junior Quality Assistant"},
+        {"start_date": "January 2015"}, {"start_date": ""}, {"company": "Another Name", "position": "Junior Tester"},
+    ])
+    def test_reworded_job_is_not_doubled(self, changes):
+        resume, put_back = self.tailor(lambda answer: answer["experience"][2].update(changes))
+        assert len(resume["experience"]) == 3 and put_back == []
+
+    def test_new_order_is_kept(self):
+        resume, put_back = self.tailor(lambda answer: answer["experience"].reverse())
+        assert [job["position"] for job in resume["experience"]] == ["Trainee", "Tester", "Lead Tester"] and put_back == []
+
+    def test_dates_and_achievements_of_a_job_come_back(self):
+        def change(answer):
+            answer["experience"][0] = {"company": "Alpha Co", "position": "Lead Tester", "description": "New text"}
+        resume, _ = self.tailor(change)
+        job = resume["experience"][0]
+        assert (job["start_date"], job["end_date"], job["achievements"], job["description"]) == ("2020-01", "2023-01", "- Old point", "New text")
+
+    @pytest.mark.parametrize("section, name", [
+        ("education", "Sample University, BSc"), ("projects", "Garden Planner"), ("certifications", "Tester Certificate, Board A")])
+    def test_other_entries_come_back_too(self, section, name):
+        resume, put_back = self.tailor(lambda answer: answer[section].pop())
+        assert resume[section] == FULL[section] and put_back == [name]
+
+    def test_others(self):
+        def change(answer):
+            answer["others"] = {"Languages": [{"title": "Spanish"}], "New section": [{"title": "From the AI"}]}
+        resume, put_back = self.tailor(change)
+        assert resume["others"] == {**FULL["others"], "New section": [{"title": "From the AI"}]}
+        assert put_back == ["First Prize, Fair", "French"]
+
+    def test_whole_sections(self):
+        def change(answer):
+            for section in ("education", "projects", "certifications", "others", "skills"):
+                answer.pop(section)
+        resume, put_back = self.tailor(change)
+        for section in ("education", "projects", "certifications", "others", "skills"):
+            assert resume[section] == FULL[section], section
+        assert len(put_back) == 8
+
+    def test_entry_without_a_name(self):
+        put_back = []
+        entry = {"name": "", "description": "Sample text"}
+        assert keep_entries("projects", [entry], [], put_back) == [entry]
+        assert put_back == ["an entry without a name in projects"]
+
+    def test_the_ai_may_choose_skills(self):
+        resume, put_back = self.tailor(lambda answer: answer["skills"].pop())
+        assert [skill["name"] for skill in resume["skills"]] == ["Python"] and put_back == []
+
+    @pytest.mark.parametrize("junk", [None, "text", 5, [None], ["text"], {"a": 1}])
+    def test_strange_answers(self, junk):
+        def change(answer):
+            answer.update(experience=junk, projects=junk, others={"Awards": junk})
+        resume, _ = self.tailor(change)
+        assert len(resume["experience"]) == 3 and resume["projects"] == FULL["projects"] and resume["others"] == FULL["others"]
 
 
 def _clean(letter):

@@ -150,10 +150,14 @@ export function AIResumeHelper() {
   // Show success toast when tailoring completes
   useEffect(() => {
     if (prevTailoring.current && !tailoring && tailoredResume && !error) {
+      const putBack = tailoredResume.put_back || [];
       toast({
         title: "Resume Tailored",
-        description: "Your resume has been tailored successfully.",
+        description: putBack.length
+          ? `The AI left out: ${putBack.join('; ')}. The app put it back with your own text.`
+          : "Your resume has been tailored successfully.",
         variant: "success",
+        duration: putBack.length ? 20000 : undefined,
       });
     }
     prevTailoring.current = tailoring;
